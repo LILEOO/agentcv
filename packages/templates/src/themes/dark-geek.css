@@ -1,0 +1,103 @@
+.acv-page[data-template="dark-geek"] {
+  background: #0d1117;
+  color: #e6edf3;
+  border: 1px solid #30363d;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.acv-page[data-template="dark-geek"] h1,
+.acv-page[data-template="dark-geek"] h3 {
+  color: #f0f6fc;
+}
+
+.acv-page[data-template="dark-geek"] h2 {
+  color: #38bdf8;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #30363d;
+}
+
+.acv-page[data-template="dark-geek"] h2::before {
+  content: "// ";
+  color: #4ade80;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.acv-page[data-template="dark-geek"] p,
+.acv-page[data-template="dark-geek"] li,
+.acv-page[data-template="dark-geek"] td,
+.acv-page[data-template="dark-geek"] th {
+  color: #e6edf3;
+}
+
+.acv-page[data-template="dark-geek"] strong {
+  color: #f0f6fc;
+}
+
+.acv-page[data-template="dark-geek"] a {
+  color: #38bdf8;
+  border-bottom-color: rgba(56, 189, 248, 0.45);
+}
+
+.acv-page[data-template="dark-geek"] code,
+.acv-page[data-template="dark-geek"] .acv-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: #161b22;
+  color: #4ade80;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.acv-page[data-template="dark-geek"] .acv-cols {
+  border-bottom: 1px dashed #21262d;
+  padding-bottom: 3px;
+}
+
+.acv-page[data-template="dark-geek"] .acv-divider {
+  border-top-color: #30363d;
+}
+
+.acv-page[data-template="dark-geek"] .acv-table thead th {
+  background: #161b22;
+  color: #38bdf8;
+  border-top: 1px solid #30363d;
+  border-bottom: 1px solid #30363d;
+}
+
+.acv-page[data-template="dark-geek"] .acv-table tbody td {
+  border-bottom: 1px solid #21262d;
+}
+
+.acv-page[data-template="dark-geek"] .acv-bg,
+.acv-page[data-template="dark-geek"] .acv-bg * {
+  color: #0d1117 !important;
+}
+
+.acv-page[data-template="dark-geek"] .acv-icon[data-icon="github"] svg,
+.acv-page[data-template="dark-geek"] .acv-icon[data-icon="apple"] svg,
+.acv-page[data-template="dark-geek"] .acv-icon[data-icon="openai"] svg,
+.acv-page[data-template="dark-geek"] .acv-icon[data-icon="nextjs"] svg,
+.acv-page[data-template="dark-geek"] .acv-icon[data-icon="anthropic"] svg {
+  fill: #e6edf3 !important;
+  color: #e6edf3 !important;
+}
+
+.acv-page[data-template="dark-geek"] .acv-icon-missing {
+  border-color: #30363d;
+  color: #8b949e;
+}
+
+.acv-page[data-template="dark-geek"] .acv-overlay-avatar,
+.acv-page[data-template="dark-geek"] .acv-overlay-badge {
+  background: #161b22;
+}
+
+@media print {
+  .acv-page[data-template="dark-geek"] {
+    background: #0d1117 !important;
+    color: #e6edf3 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

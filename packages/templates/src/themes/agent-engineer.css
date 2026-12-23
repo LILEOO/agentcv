@@ -1,0 +1,48 @@
+.acv-page[data-template="agent-engineer"] {
+  background: #ffffff;
+}
+
+.acv-page[data-template="agent-engineer"] h1 {
+  font-size: 1.56em;
+  letter-spacing: 0.01em;
+  margin-bottom: 5px;
+}
+
+.acv-page[data-template="agent-engineer"] [data-section-id="header"] h3 {
+  font-size: 1.36em;
+  margin-bottom: 6px;
+}
+
+.acv-page[data-template="agent-engineer"] h2 {
+  color: var(--acv-theme, #c8433d);
+  font-size: 1.04em;
+  letter-spacing: 0.01em;
+  padding-bottom: 4px;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--acv-theme, #c8433d) 32%, transparent);
+}
+
+.acv-page[data-template="agent-engineer"] p {
+  margin-bottom: 4px;
+}
+
+.acv-page[data-template="agent-engineer"] li {
+  margin: 2px 0;
+}
+
+.acv-page[data-template="agent-engineer"] .acv-cols {
+  margin: 2px 0 5px;
+}
+
+.acv-page[data-template="agent-engineer"] code,
+.acv-page[data-template="agent-engineer"] .acv-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--acv-theme, #c8433d) 9%, #ffffff);
+  border: 1px solid color-mix(in srgb, var(--acv-theme, #c8433d) 18%, transparent);
+  color: var(--acv-theme, #c8433d);
+  font-weight: 600;
+}
+
+.acv-page[data-template="agent-engineer"] .acv-bg {
+  border-radius: 4px;
+}

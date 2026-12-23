@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+.superpowers/
+.agentcv/history/
+.agentcv/icons/
+.agentcv/assets/
+.agentcv/trash/
+.agentcv/.lock
+.agentcv/journal.jsonl
+resumes/
+.DS_Store
+*.log
+playwright-report/
+test-results/

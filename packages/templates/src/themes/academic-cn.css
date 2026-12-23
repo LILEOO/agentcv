@@ -1,0 +1,66 @@
+.acv-page[data-template="academic-cn"] {
+  background: #ffffff;
+  font-family: var(--acv-font, 'Songti SC', 'Noto Serif SC', 'STSong', serif);
+}
+
+.acv-page[data-template="academic-cn"] [data-section-id="header"] {
+  text-align: center;
+  padding-bottom: 10px;
+  border-bottom: 3px double var(--acv-theme, #8b1e24);
+}
+
+.acv-page[data-template="academic-cn"] [data-section-id="header"] h1,
+.acv-page[data-template="academic-cn"] [data-section-id="header"] h3 {
+  color: var(--acv-theme, #8b1e24);
+  letter-spacing: 0.12em;
+}
+
+.acv-page[data-template="academic-cn"] [data-section-id="header"] .acv-cols {
+  justify-content: center;
+  gap: 16px;
+}
+
+.acv-page[data-template="academic-cn"] [data-section-id="header"] .acv-col:last-child {
+  text-align: center;
+  white-space: normal;
+}
+
+.acv-page[data-template="academic-cn"] h2 {
+  color: var(--acv-theme, #8b1e24);
+  font-size: 1.06em;
+  letter-spacing: 0.06em;
+  padding-bottom: 4px;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--acv-theme, #8b1e24) 42%, transparent);
+}
+
+.acv-page[data-template="academic-cn"] h3 {
+  color: var(--acv-theme, #8b1e24);
+}
+
+.acv-page[data-template="academic-cn"] .acv-table {
+  border-collapse: collapse;
+  border-top: 1.5px solid var(--acv-theme, #8b1e24);
+  border-bottom: 1.5px solid var(--acv-theme, #8b1e24);
+}
+
+.acv-page[data-template="academic-cn"] .acv-table thead th {
+  background: color-mix(in srgb, var(--acv-theme, #8b1e24) 8%, #ffffff);
+  color: var(--acv-theme, #8b1e24);
+  border-top: 1px solid var(--acv-theme, #8b1e24);
+  border-bottom: 1px solid color-mix(in srgb, var(--acv-theme, #8b1e24) 55%, transparent);
+}
+
+.acv-page[data-template="academic-cn"] .acv-table tbody td {
+  border-bottom: 1px solid color-mix(in srgb, var(--acv-theme, #8b1e24) 18%, #e5e7eb);
+}
+
+.acv-page[data-template="academic-cn"] .acv-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.acv-page[data-template="academic-cn"] code,
+.acv-page[data-template="academic-cn"] .acv-pill {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--acv-theme, #8b1e24) 8%, #ffffff);
+  color: var(--acv-theme, #8b1e24);
+}

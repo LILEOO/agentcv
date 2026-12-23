@@ -1,0 +1,58 @@
+.acv-page[data-template="banner-modern"] {
+  background: #ffffff;
+}
+
+.acv-page[data-template="banner-modern"] [data-section-id="header"] {
+  background: var(--acv-theme, #2563eb);
+  color: #ffffff;
+  margin: calc(var(--acv-margin-y, 12mm) * -1) calc(var(--acv-margin-x, 14mm) * -1) calc(var(--acv-section-gap, 10px) * 0.75);
+  padding: calc(var(--acv-margin-y, 12mm) + 2mm) var(--acv-margin-x, 14mm) calc(var(--acv-margin-y, 12mm) + 1mm);
+  border-radius: 0;
+}
+
+.acv-page[data-template="banner-modern"] [data-section-id="header"] h1,
+.acv-page[data-template="banner-modern"] [data-section-id="header"] h3,
+.acv-page[data-template="banner-modern"] [data-section-id="header"] p,
+.acv-page[data-template="banner-modern"] [data-section-id="header"] strong,
+.acv-page[data-template="banner-modern"] [data-section-id="header"] em,
+.acv-page[data-template="banner-modern"] [data-section-id="header"] a {
+  color: #ffffff;
+}
+
+.acv-page[data-template="banner-modern"] [data-section-id="header"] a {
+  border-bottom-color: rgba(255, 255, 255, 0.55);
+}
+
+.acv-page[data-template="banner-modern"] [data-section-id="header"] .acv-bg {
+  background: rgba(255, 255, 255, 0.18) !important;
+  color: #ffffff !important;
+}
+
+.acv-page[data-template="banner-modern"] [data-section-id="header"] .acv-cols {
+  margin-bottom: 0;
+}
+
+.acv-page[data-template="banner-modern"] h2 {
+  color: var(--acv-theme, #2563eb);
+  font-size: 1.08em;
+  padding-bottom: 4px;
+  border-bottom: 2px solid color-mix(in srgb, var(--acv-theme, #2563eb) 32%, transparent);
+}
+
+.acv-page[data-template="banner-modern"] h3 {
+  color: var(--acv-theme, #2563eb);
+}
+
+.acv-page[data-template="banner-modern"] code,
+.acv-page[data-template="banner-modern"] .acv-pill {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--acv-theme, #2563eb) 10%, #ffffff);
+  color: var(--acv-theme, #2563eb);
+  border: 1px solid color-mix(in srgb, var(--acv-theme, #2563eb) 18%, transparent);
+}
+
+.acv-page[data-template="banner-modern"] .acv-table thead th {
+  background: color-mix(in srgb, var(--acv-theme, #2563eb) 8%, #ffffff);
+  color: var(--acv-theme, #2563eb);
+}

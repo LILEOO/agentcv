@@ -1,0 +1,29 @@
+{
+  "name": "@agentcv/mcp",
+  "version": "0.1.0",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "bin": {
+    "agentcv-mcp": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@agentcv/cli": "workspace:*",
+    "@agentcv/core": "workspace:*",
+    "@agentcv/exporter": "workspace:*",
+    "@agentcv/icons": "workspace:*",
+    "@agentcv/templates": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.2"
+  }
+}
