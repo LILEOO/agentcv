@@ -1,17 +1,19 @@
 ---
 name: agentcv
-description: Edit and export an AgentCV resume.md with minimal, byte-preserving diffs. Use when asked to tailor, polish, fit, restyle, iconize, or export a resume through the AgentCV MCP tools or CLI.
+description: Edit, style, iconize, fit, and export an AgentCV resume.md with minimal, byte-preserving diffs through the AgentCV MCP tools or CLI. For writing, rewriting, JD tailoring, multi-lens resume critique, or interview defense preparation, route to the companion `agentcv-coach` skill first.
 ---
 
 # AgentCV Resume Collaboration Skill
 
 Use this skill with Claude Code, Codex, OpenClaw, or any MCP-capable coding agent. The single source of truth is the user's `resume.md`; never maintain a parallel JSON copy or overwrite the file directly.
 
+> **Content Coaching Handoff:** This skill owns **file collaboration, layout, icons, one-page fitting, and PDF/PNG export**. When the companion `agentcv-coach` skill (`skills/agentcv-coach/SKILL.md`) is installed and the user asks to write/rewrite resume content, tailor to a target role or JD, run HR/Hiring Manager/Headhunter review, or build an interview defense sheet, **invoke `agentcv-coach` first** to complete its content gates, then return here for `patch_section`, `fit_one_page`, and `export_resume`.
+
 ## Standard SOP
 
 1. **Read first.** Call `read_resume` (or `agentcv inspect resume.md --json`) and keep the returned `revision`.
 2. **Never fabricate.** Do not invent employers, dates, degrees, projects, metrics, or outcomes. If a quantified result or missing fact is required, ask the user a focused question instead of guessing.
-3. **Polish with STAR / XYZ.** For each bullet, keep the real situation/task/action/result (STAR) and prefer measurable X-Y-Z phrasing when the user supplied the numbers: "Accomplished X, measured by Y, by doing Z." Keep the resume truthful, concise, and ATS-friendly.
+3. **Standalone content fallback (only when `agentcv-coach` is not installed).** Keep bullets truthful, concise, and structured around real situation/constraint, action, and verifiable result without inflating numbers. If `agentcv-coach` is available, delegate content rewriting to it instead of editing ad-hoc here.
 4. **Search icons before inserting any `icon:<slug>`.** Call `search_icons` (or `agentcv icons search <query> --json`) and use only a returned slug. For local company/university marks, ask for the SVG/PNG and add it with `agentcv icons add` (or the icon upload API), then search again.
 5. **Make minimal edits with `patch_section`.** Pass the current `expectedRevision`, the exact `sectionId`, and only the new section body Markdown. Do not rewrite untouched sections. Use `add_section`, `delete_section`, `reorder_sections`, and `update_style` only when the user explicitly asks for those changes.
 6. **Handle 409 conflicts safely.** If a write returns `statusCode: 409` / `RevisionConflictError`, do not force overwrite. Call `read_resume` again, inspect the current content and latest summary, reconcile the user's intent with the new revision, and retry with the new `expectedRevision`.
