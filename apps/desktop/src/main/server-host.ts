@@ -11,7 +11,10 @@ import {
   RuntimeRegistry,
   generateInternalToken,
 } from './runtime-registry.js';
-import type { StateStore } from './state-store.js';
+import {
+  isValidActiveFileName,
+  type StateStore,
+} from './state-store.js';
 
 export interface DesktopServerHostOptions {
   staticWebDir: string;
@@ -38,7 +41,7 @@ function resolveInitialResumeFile(
   preferredFileName?: string,
 ): string {
   const dir = resolve(workspaceDir);
-  if (preferredFileName) {
+  if (preferredFileName && isValidActiveFileName(preferredFileName)) {
     const preferredPath = join(dir, preferredFileName);
     try {
       if (existsSync(preferredPath) && statSync(preferredPath).isFile()) {
@@ -107,15 +110,21 @@ export class DesktopServerHost {
     return task;
   }
 
+  private async stopActiveHandle(): Promise<void> {
+    const handle = this.activeHandle;
+    this.activeHandle = null;
+    this.activeStatus = null;
+    if (handle) {
+      await handle.close();
+    }
+  }
+
   async start(
     workspaceDir: string,
     activeFileName?: string,
   ): Promise<DesktopServerStatus> {
     return this.runSerialized(async () => {
-      if (this.activeHandle) {
-        await this.activeHandle.close();
-        this.activeHandle = null;
-      }
+      await this.stopActiveHandle();
       return this.startUnlocked(workspaceDir, activeFileName);
     });
   }
@@ -125,10 +134,7 @@ export class DesktopServerHost {
     fileName?: string,
   ): Promise<DesktopServerStatus> {
     return this.runSerialized(async () => {
-      if (this.activeHandle) {
-        await this.activeHandle.close();
-        this.activeHandle = null;
-      }
+      await this.stopActiveHandle();
       return this.startUnlocked(dir, fileName);
     });
   }
@@ -153,29 +159,40 @@ export class DesktopServerHost {
       host: '127.0.0.1',
     });
 
-    const internalToken = generateInternalToken();
-    this.runtimeRegistry.write({
-      pid: process.pid,
-      port: handle.port,
-      baseUrl: `http://127.0.0.1:${handle.port}`,
-      workspaceDir: resolvedDir,
-      activeFilePath,
-      internalToken,
-      electronExecPath: this.electronExecPath,
-      appVersion: this.appVersion,
-      startedAt: new Date().toISOString(),
-    });
+    let savedState;
+    let runtimeWritten = false;
+    try {
+      const internalToken = generateInternalToken();
+      this.runtimeRegistry.write({
+        pid: process.pid,
+        port: handle.port,
+        baseUrl: `http://127.0.0.1:${handle.port}`,
+        workspaceDir: resolvedDir,
+        activeFilePath,
+        internalToken,
+        electronExecPath: this.electronExecPath,
+        appVersion: this.appVersion,
+        startedAt: new Date().toISOString(),
+      });
+      runtimeWritten = true;
 
-    const savedState = this.stateStore.setWorkspace(
-      resolvedDir,
-      resolvedFileName,
-    );
-    writeActiveWorkspacePointer({
-      workspaceDir: resolvedDir,
-      activeFilePath,
-      updatedBy: 'desktop',
-      homeDir: this.homeDir,
-    });
+      savedState = this.stateStore.setWorkspace(
+        resolvedDir,
+        resolvedFileName,
+      );
+      writeActiveWorkspacePointer({
+        workspaceDir: resolvedDir,
+        activeFilePath,
+        updatedBy: 'desktop',
+        homeDir: this.homeDir,
+      });
+    } catch (error) {
+      if (runtimeWritten) {
+        this.runtimeRegistry.clear();
+      }
+      await handle.close().catch(() => undefined);
+      throw error;
+    }
 
     this.activeHandle = handle;
     this.activeStatus = {

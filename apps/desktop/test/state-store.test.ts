@@ -150,6 +150,26 @@ describe('StateStore', () => {
       [primaryDisplay, secondaryDisplay],
     );
     expect(onSecondary).toEqual({ x: 1600, y: 120, width: 1200, height: 800 });
+
+    // Window mostly on larger secondary display with 1px overlap onto smaller primary stays on secondary
+    const onePxOverlap = clampWindowBounds(
+      { x: 1439, y: 80, width: 1600, height: 900 },
+      [primaryDisplay, secondaryDisplay],
+    );
+    expect(onePxOverlap).toEqual({ x: 1439, y: 80, width: 1600, height: 900 });
+
+    // Window wider/taller than 2x small primary still stays intact on a 4K secondary display
+    const smallPrimary = {
+      workArea: { x: 0, y: 0, width: 1280, height: 720 },
+    };
+    const fourKSecondary = {
+      workArea: { x: 1280, y: 0, width: 3840, height: 2160 },
+    };
+    const onFourK = clampWindowBounds(
+      { x: 1500, y: 120, width: 2600, height: 1480 },
+      [smallPrimary, fourKSecondary],
+    );
+    expect(onFourK).toEqual({ x: 1500, y: 120, width: 2600, height: 1480 });
   });
 
   it('deduplicates recentWorkspaces and caps at 8 entries', () => {

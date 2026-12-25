@@ -57,7 +57,7 @@ export interface StateStoreOptions {
   homeDir?: string;
 }
 
-function isValidActiveFileName(value: unknown): value is string {
+export function isValidActiveFileName(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed || trimmed !== value) return false;
@@ -170,7 +170,11 @@ export function clampWindowBounds(
     Number.isFinite(bounds.height);
 
   if (hasUsableBounds) {
-    const visibleOnDisplay = displays.some(({ workArea }) => {
+    let bestDisplay: DisplayLike | null = null;
+    let bestOverlapArea = 0;
+
+    for (const display of displays) {
+      const { workArea } = display;
       const overlapX =
         Math.min(baseX + baseWidth, workArea.x + workArea.width) -
         Math.max(baseX, workArea.x);
@@ -181,32 +185,27 @@ export function clampWindowBounds(
       const minOverlapY = Math.min(80, baseHeight);
       const topReachable =
         baseY >= workArea.y - 20 && baseY <= workArea.y + workArea.height - 60;
-      return overlapX >= minOverlapX && overlapY >= minOverlapY && topReachable;
-    });
-
-    if (visibleOnDisplay && baseWidth <= primary.width * 2 && baseHeight <= primary.height * 2) {
-      const matchingDisplay = displays.find(({ workArea }) => {
-        const overlapX =
-          Math.min(baseX + baseWidth, workArea.x + workArea.width) -
-          Math.max(baseX, workArea.x);
-        const overlapY =
-          Math.min(baseY + baseHeight, workArea.y + workArea.height) -
-          Math.max(baseY, workArea.y);
-        return overlapX > 0 && overlapY > 0;
-      });
-      const fitsMatching =
-        matchingDisplay &&
-        baseWidth <= matchingDisplay.workArea.width &&
-        baseHeight <= matchingDisplay.workArea.height;
-      if (fitsMatching) {
-        return {
-          x: baseX,
-          y: baseY,
-          width: baseWidth,
-          height: baseHeight,
-          ...(isMaximized !== undefined ? { isMaximized } : {}),
-        };
+      if (overlapX >= minOverlapX && overlapY >= minOverlapY && topReachable) {
+        const area = overlapX * overlapY;
+        if (area > bestOverlapArea) {
+          bestOverlapArea = area;
+          bestDisplay = display;
+        }
       }
+    }
+
+    if (
+      bestDisplay &&
+      baseWidth <= bestDisplay.workArea.width &&
+      baseHeight <= bestDisplay.workArea.height
+    ) {
+      return {
+        x: baseX,
+        y: baseY,
+        width: baseWidth,
+        height: baseHeight,
+        ...(isMaximized !== undefined ? { isMaximized } : {}),
+      };
     }
   }
 

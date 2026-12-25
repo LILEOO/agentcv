@@ -53,6 +53,22 @@ function isSameOrigin(targetUrl: string, allowedOrigin: string): boolean {
   }
 }
 
+function persistWindowBounds(
+  win: BrowserWindow | null,
+  stateStore: StateStore | null,
+): void {
+  if (!win || win.isDestroyed() || !stateStore) return;
+  const isMaximized = win.isMaximized();
+  const currentBounds = isMaximized ? win.getNormalBounds() : win.getBounds();
+  stateStore.setWindowBounds({
+    x: currentBounds.x,
+    y: currentBounds.y,
+    width: currentBounds.width,
+    height: currentBounds.height,
+    isMaximized,
+  });
+}
+
 function getWindowBackgroundColor(): string {
   return nativeTheme.shouldUseDarkColors ? '#111113' : '#f5f5f7';
 }
@@ -126,16 +142,7 @@ function createMainWindow(
   });
 
   win.on('close', () => {
-    if (win.isDestroyed()) return;
-    const isMaximized = win.isMaximized();
-    const currentBounds = isMaximized ? win.getNormalBounds() : win.getBounds();
-    stateStore.setWindowBounds({
-      x: currentBounds.x,
-      y: currentBounds.y,
-      width: currentBounds.width,
-      height: currentBounds.height,
-      isMaximized,
-    });
+    persistWindowBounds(win, stateStore);
   });
 
   void win.loadURL(serverUrl);
@@ -166,6 +173,11 @@ function bootstrapDesktopApp(): void {
   const performShutdown = async (): Promise<void> => {
     if (shutdownComplete) return;
     shutdownComplete = true;
+    try {
+      persistWindowBounds(mainWindow, stateStore);
+    } catch {
+      // Do not block server shutdown if persisting bounds fails
+    }
     try {
       await serverHost?.close();
     } catch {

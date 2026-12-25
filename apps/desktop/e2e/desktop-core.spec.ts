@@ -443,8 +443,26 @@ test('Desktop shell launches with zero external Chrome, handles concurrent >2MB 
       path: join(desktopRoot, 'test-results', 'desktop-core-window.png'),
     });
 
+    // Move & resize main window so before-quit bounds persistence is exercised directly
+    const resizedBounds = await electronApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.setBounds({ x: 80, y: 60, width: 1180, height: 760 });
+      return win.getBounds();
+    });
+
     await electronApp.close();
     electronApp = null;
+
+    // windowBounds should be persisted during before-quit even when app.exit(0) skips win close
+    const stateFilePath = join(tempUserData, 'desktop-state.json');
+    expect(existsSync(stateFilePath)).toBe(true);
+    const savedState = JSON.parse(readFileSync(stateFilePath, 'utf8')) as {
+      windowBounds?: { x: number; y: number; width: number; height: number };
+    };
+    expect(savedState.windowBounds).toMatchObject({
+      width: resizedBounds.width,
+      height: resizedBounds.height,
+    });
 
     // runtime.json should be cleaned up on graceful exit
     expect(existsSync(runtimePath)).toBe(false);
