@@ -41,4 +41,10 @@ export {
   type ExporterAdapter,
   type ExporterAdapterOverrides,
 } from './exporter-adapter.js';
+export {
+  getGlobalDefaultWorkspaceDir,
+  resolveDefaultResumePath,
+  type DefaultResumePathResult,
+  type ResolveDefaultResumePathOptions,
+} from './default-workspace.js';
 export { runCli, type CliDependencies } from './commands/run.js';

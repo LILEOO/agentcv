@@ -17,8 +17,9 @@ export type { CliDependencies } from './types.js';
 const USAGE = `agentcv — agent-native resume workbench
 
 Usage:
+  agentcv [file] [--port 4390] [--host 127.0.0.1] [--no-open] [--json]
   agentcv init [file] [--template <id>] [--force] [--json]
-  agentcv dev [file] [--port 4390] [--host 127.0.0.1] [--json]
+  agentcv dev [file] [--port 4390] [--host 127.0.0.1] [--no-open] [--json]
   agentcv inspect [file] [--json]
   agentcv icons search <query> [--category <category>] [--json]
   agentcv icons add <filePath> --slug <slug> [--name <name>] [--aliases a,b] [--dir <resumeDir>] [--json]
@@ -29,6 +30,15 @@ Usage:
   agentcv export [file] [--format pdf|png|html] [--out <path>] [--json]
   agentcv mcp [file]
 `;
+
+function isImplicitDevArg(arg: string): boolean {
+  return (
+    arg.startsWith('-') ||
+    arg.toLowerCase().endsWith('.md') ||
+    arg.includes('/') ||
+    arg.includes('\\')
+  );
+}
 
 export async function runCli(
   argv: string[],
@@ -62,8 +72,8 @@ export async function runCli(
   }
 
   try {
-    if (args.length === 0) {
-      return await runDevCommand([], context);
+    if (args.length === 0 || isImplicitDevArg(args[0]!)) {
+      return await runDevCommand(args, context);
     }
 
     const command = args[0]!;

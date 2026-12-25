@@ -4,7 +4,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { createBaseDirAssetResolver } from '@agentcv/exporter';
+import { loadDefaultExporter } from '../exporter-adapter.js';
 import { renderResumeHtml } from '@agentcv/templates';
 import { WorkspaceService } from '../workspace.js';
 import {
@@ -48,6 +48,7 @@ export async function runExportCommand(
   let report: Record<string, unknown>;
 
   if (format === 'html') {
+    const { createBaseDirAssetResolver } = await loadDefaultExporter();
     const rendered = renderResumeHtml(doc.parsed, {
       standalone: true,
       icons,

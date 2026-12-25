@@ -1,12 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import {
-  chromium,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from 'playwright-core';
+import type { Browser, BrowserContext, Page } from 'playwright-core';
 
 interface ViewportSize {
   width: number;
@@ -274,6 +269,17 @@ export async function launchHeadlessBrowser(): Promise<Browser> {
   if (candidates.length === 0) {
     throw new Error(
       'Failed to launch headless Chromium. Install Chrome/Chromium or set AGENTCV_CHROME_PATH.',
+    );
+  }
+
+  let chromium;
+  try {
+    ({ chromium } = await import('playwright-core'));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `playwright-core is required to launch headless Chromium. Install playwright-core or use the AgentCV desktop app. Underlying error: ${detail}`,
+      { cause: error },
     );
   }
 

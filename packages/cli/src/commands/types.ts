@@ -12,6 +12,7 @@ export interface CliDependencies {
     defaultFilePath?: string;
     exporter?: ExporterAdapterOverrides;
   }) => Promise<unknown> | unknown;
+  openBrowser?: (url: string) => Promise<boolean> | void;
   handleSignals?: boolean;
 }
 

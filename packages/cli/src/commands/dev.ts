@@ -1,5 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveDefaultResumePath } from '../default-workspace.js';
 import {
   assertAllowedFlags,
   getBooleanFlag,
@@ -22,13 +24,15 @@ export async function runDevCommand(
   args: string[],
   context: CommandContext,
 ): Promise<number> {
-  const parsed = parseCliArgs(args, ['json']);
-  assertAllowedFlags(parsed, ['json', 'port', 'host', 'static-dir']);
+  const parsed = parseCliArgs(args, ['json', 'no-open']);
+  assertAllowedFlags(parsed, ['json', 'no-open', 'port', 'host', 'static-dir']);
   if (parsed.positionals.length > 1) {
     throw new Error('dev accepts at most one resume file path');
   }
 
-  const filePath = resolve(context.cwd, parsed.positionals[0] ?? 'resume.md');
+  const { filePath } = resolveDefaultResumePath(context.cwd, {
+    explicitPath: parsed.positionals[0],
+  });
   const portRaw = getStringFlag(parsed, 'port');
   const port =
     portRaw !== undefined
@@ -44,7 +48,10 @@ export async function runDevCommand(
       throw new Error(`Static web directory not found: ${staticWebDir}`);
     }
   } else {
+    const moduleDir = dirname(fileURLToPath(import.meta.url));
     const candidates = [
+      resolve(moduleDir, '../web-dist'),
+      resolve(moduleDir, '../../web-dist'),
       resolve(context.cwd, 'apps/web/dist'),
       resolve(dirname(filePath), 'apps/web/dist'),
     ];
@@ -66,7 +73,13 @@ export async function runDevCommand(
     process.once('SIGTERM', shutdown);
   }
 
-  if (getBooleanFlag(parsed, 'json')) {
+  const isJson = getBooleanFlag(parsed, 'json');
+  const noOpen = getBooleanFlag(parsed, 'no-open');
+  if (!noOpen && !isJson && context.deps.openBrowser) {
+    await context.deps.openBrowser(server.url);
+  }
+
+  if (isJson) {
     context.stdout(
       formatJson({
         url: server.url,

@@ -1,0 +1,33 @@
+{
+  "name": "agentcv",
+  "version": "0.1.0",
+  "description": "Markdown-first, agent-native resume workbench with local web studio, MCP server, and vector PDF export.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "agentcv": "./dist/cli.mjs",
+    "agentcv-mcp": "./dist/mcp.mjs"
+  },
+  "files": [
+    "dist",
+    "web-dist",
+    "skills",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "playwright-core": "^1.51.1"
+  },
+  "devDependencies": {
+    "@agentcv/cli": "workspace:*",
+    "@agentcv/mcp": "workspace:*",
+    "@agentcv/web": "workspace:*"
+  }
+}
