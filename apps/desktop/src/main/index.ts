@@ -202,14 +202,38 @@ function bootstrapDesktopApp(): void {
     void openExternalMarkdownWithPrompt(serverHost, mainWindow, target);
   };
 
+  const ensureMainWindow = (): BrowserWindow | null => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) {
+        mainWindow.restore();
+      }
+      mainWindow.focus();
+      return mainWindow;
+    }
+    if (!serverHost || !stateStore) return null;
+    const win = createMainWindow(
+      serverHost.getStatus().serverUrl,
+      stateStore,
+      () => new URL(serverHost!.getStatus().serverUrl).origin,
+    );
+    mainWindow = win;
+    win.webContents.once('did-finish-load', () => {
+      flushPendingOpenFile();
+    });
+    return win;
+  };
+
   // Must be registered synchronously before app 'ready' for macOS Finder double-clicks.
   app.on('open-file', (event, filePath) => {
     event.preventDefault();
     if (!filePath || !filePath.toLowerCase().endsWith('.md')) return;
     if (serverHost && mainWindow && !mainWindow.isDestroyed()) {
       void openExternalMarkdownWithPrompt(serverHost, mainWindow, filePath);
-    } else {
-      pendingOpenFilePath = filePath;
+      return;
+    }
+    pendingOpenFilePath = filePath;
+    if (app.isReady() && serverHost && stateStore) {
+      ensureMainWindow();
     }
   });
 
@@ -262,12 +286,7 @@ function bootstrapDesktopApp(): void {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length > 0) return;
-    if (!serverHost || !stateStore) return;
-    mainWindow = createMainWindow(
-      serverHost.getStatus().serverUrl,
-      stateStore,
-      () => new URL(serverHost!.getStatus().serverUrl).origin,
-    );
+    ensureMainWindow();
   });
 
   const handleSignal = () => {
@@ -298,7 +317,7 @@ function bootstrapDesktopApp(): void {
       });
 
       const loaded = stateStore.load();
-      const status = await serverHost.start(
+      await serverHost.start(
         loaded.state.workspaceDir,
         loaded.state.activeFileName,
       );
@@ -349,14 +368,7 @@ function bootstrapDesktopApp(): void {
       });
       Menu.setApplicationMenu(menu);
 
-      mainWindow = createMainWindow(
-        status.serverUrl,
-        stateStore,
-        () => new URL(serverHost!.getStatus().serverUrl).origin,
-      );
-      mainWindow.webContents.once('did-finish-load', () => {
-        flushPendingOpenFile();
-      });
+      ensureMainWindow();
 
       // Non-blocking self-heal of registered MCP host launchers after upgrade/move.
       void syncInstalledMcpHosts({

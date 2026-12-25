@@ -74,18 +74,24 @@ const VALID_HOSTS = new Set<McpHostId>(['claude', 'cursor', 'codex', 'agy']);
 const VALID_FORMATS = new Set<'pdf' | 'png' | 'md'>(['pdf', 'png', 'md']);
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/;
 
-function assertTrustedSender(
-  event: IpcMainInvokeEvent,
-  serverHost: DesktopServerHost,
+export function assertTrustedSender(
+  event: Pick<IpcMainInvokeEvent, 'senderFrame'>,
+  serverHostOrOrigin: DesktopServerHost | string,
 ): void {
-  const frameUrl = event.senderFrame?.url || event.sender.getURL();
+  const frameUrl = event.senderFrame?.url;
+  if (typeof frameUrl !== 'string' || frameUrl.length === 0) {
+    throw new Error('Rejected IPC call from missing or empty senderFrame');
+  }
   let senderOrigin: string;
   try {
     senderOrigin = new URL(frameUrl).origin;
   } catch {
     throw new Error('Rejected IPC call from invalid sender URL');
   }
-  const allowedOrigin = new URL(serverHost.getStatus().serverUrl).origin;
+  const allowedOrigin =
+    typeof serverHostOrOrigin === 'string'
+      ? serverHostOrOrigin
+      : new URL(serverHostOrOrigin.getStatus().serverUrl).origin;
   if (senderOrigin !== allowedOrigin) {
     throw new Error(`Rejected IPC call from untrusted origin: ${senderOrigin}`);
   }

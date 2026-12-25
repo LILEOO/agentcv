@@ -821,6 +821,13 @@ export function App() {
     void desktop.revealInFolder(workspaceDir || undefined);
   }, [desktop, workspaceDir]);
 
+  const handleUpdateAction = useCallback(() => {
+    if (!desktop) return;
+    void desktop.installOrOpenUpdate().catch((err) => {
+      showNotice(err instanceof Error ? err.message : '更新操作失败', { hideUndo: true });
+    });
+  }, [desktop, showNotice]);
+
   // Wire native desktop menu commands to live callbacks via ref so listeners stay single-bound.
   const menuHandlerRef = useRef<(cmd: DesktopMenuCommand) => void>(() => {});
   menuHandlerRef.current = (cmd: DesktopMenuCommand) => {
@@ -899,7 +906,7 @@ export function App() {
           <DesktopUpdateBanner
             state={updateState}
             dismissed={updateDismissed}
-            onAction={() => void desktop.installOrOpenUpdate()}
+            onAction={handleUpdateAction}
             onDismiss={() => setUpdateDismissed(true)}
           />
         )}
@@ -984,7 +991,7 @@ export function App() {
         <DesktopUpdateBanner
           state={updateState}
           dismissed={updateDismissed}
-          onAction={() => void desktop.installOrOpenUpdate()}
+          onAction={handleUpdateAction}
           onDismiss={() => setUpdateDismissed(true)}
         />
       )}

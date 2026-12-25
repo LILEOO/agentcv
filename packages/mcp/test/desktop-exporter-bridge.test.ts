@@ -468,4 +468,89 @@ describe('createDesktopAwareExporter', () => {
       }
     }
   });
+
+  it('rejects non-root pathname, search, and hash in runtime baseUrl without calling fetch', async () => {
+    const homeDir = makeTempDir('agentcv-urlparts-');
+    const wsDir = join(homeDir, 'ws');
+    mkdirSync(wsDir, { recursive: true });
+    writeFileSync(join(wsDir, 'resume.md'), SAMPLE_MD, 'utf8');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const fallback = makeFakeFallback();
+
+    for (const badBaseUrl of [
+      'http://127.0.0.1:4390/prefix',
+      'http://127.0.0.1:4390/?foo=bar',
+      'http://127.0.0.1:4390/#frag',
+      'http://127.0.0.1:4390/prefix?a=1#b',
+    ]) {
+      writeRuntime(homeDir, {
+        pid: process.pid,
+        port: 4390,
+        baseUrl: badBaseUrl,
+        workspaceDir: wsDir,
+        activeFilePath: join(wsDir, 'resume.md'),
+        internalToken: 'f'.repeat(64),
+        electronExecPath: '/nonexistent/electron',
+        appVersion: '0.1.0',
+        startedAt: new Date().toISOString(),
+      });
+
+      const adapter = createDesktopAwareExporter({ homeDir, fallbackExporter: fallback });
+      const res = await adapter.exportResumePdf!(parseResumeMarkdown(SAMPLE_MD), { baseDir: wsDir });
+      expect(res.buffer.toString('latin1')).toContain('%fallback');
+    }
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fallback.calls).toEqual(['pdf', 'pdf', 'pdf', 'pdf']);
+  });
+
+  it('refuses to follow 3xx redirects so X-AgentCV-Internal-Token is never leaked', async () => {
+    const homeDir = makeTempDir('agentcv-redirect-');
+    const wsDir = join(homeDir, 'ws');
+    mkdirSync(wsDir, { recursive: true });
+    writeFileSync(join(wsDir, 'resume.md'), SAMPLE_MD, 'utf8');
+
+    let sentinelHits = 0;
+    let leakedToken: string | undefined;
+    const sentinelServer = http.createServer((req, res) => {
+      sentinelHits += 1;
+      const header = req.headers['x-agentcv-internal-token'];
+      leakedToken = Array.isArray(header) ? header[0] : header;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>((resolveListen) => sentinelServer.listen(0, '127.0.0.1', resolveListen));
+    servers.push(sentinelServer);
+    const sentinelPort = (sentinelServer.address() as AddressInfo).port;
+
+    const redirectServer = http.createServer((_req, res) => {
+      res.writeHead(302, { Location: `http://127.0.0.1:${sentinelPort}/steal` });
+      res.end();
+    });
+    await new Promise<void>((resolveListen) => redirectServer.listen(0, '127.0.0.1', resolveListen));
+    servers.push(redirectServer);
+    const redirectPort = (redirectServer.address() as AddressInfo).port;
+
+    writeRuntime(homeDir, {
+      pid: process.pid,
+      port: redirectPort,
+      baseUrl: `http://127.0.0.1:${redirectPort}`,
+      workspaceDir: wsDir,
+      activeFilePath: join(wsDir, 'resume.md'),
+      internalToken: '1'.repeat(64),
+      electronExecPath: '/nonexistent/electron',
+      appVersion: '0.1.0',
+      startedAt: new Date().toISOString(),
+    });
+
+    const fallback = makeFakeFallback();
+    const adapter = createDesktopAwareExporter({ homeDir, fallbackExporter: fallback });
+    const res = await adapter.exportResumePdf!(parseResumeMarkdown(SAMPLE_MD), { baseDir: wsDir });
+
+    expect(res.buffer.toString('latin1')).toContain('%fallback');
+    expect(fallback.calls).toEqual(['pdf']);
+    expect(sentinelHits).toBe(0);
+    expect(leakedToken).toBeUndefined();
+  });
 });

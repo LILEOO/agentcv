@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
 export type UpdateMode = 'auto-install' | 'download-link';
@@ -122,9 +122,49 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+export interface MacCodesignRunner {
+  verify(bundlePath: string): void;
+  describe(bundlePath: string): string;
+}
+
+const defaultMacCodesignRunner: MacCodesignRunner = {
+  verify(bundlePath: string) {
+    execFileSync('codesign', ['--verify', '--deep', '--strict', bundlePath], {
+      stdio: 'ignore',
+      timeout: 5_000,
+    });
+  },
+  describe(bundlePath: string) {
+    const result = spawnSync('codesign', ['-dv', '--verbose=2', bundlePath], {
+      encoding: 'utf8',
+      timeout: 5_000,
+    });
+    if (result.error || result.status !== 0) {
+      return '';
+    }
+    return `${result.stderr ?? ''}\n${result.stdout ?? ''}`;
+  },
+};
+
+export function parseMacCodesignInfo(output: string): boolean {
+  if (/^\s*Signature\s*=\s*adhoc\s*$/mi.test(output)) {
+    return false;
+  }
+  const hasDeveloperIdAuthority =
+    /^\s*Authority\s*=\s*Developer ID Application:/m.test(output);
+  const teamMatch = /^\s*TeamIdentifier\s*=\s*(.+?)\s*$/mi.exec(output);
+  const hasValidTeamId =
+    teamMatch !== null &&
+    teamMatch[1] !== undefined &&
+    teamMatch[1].length > 0 &&
+    teamMatch[1].toLowerCase() !== 'not set';
+  return hasDeveloperIdAuthority && hasValidTeamId;
+}
+
 export function detectMacCodeSigned(
   execPath: string,
   isPackaged: boolean,
+  runner: MacCodesignRunner = defaultMacCodesignRunner,
 ): boolean {
   if (process.platform !== 'darwin' || !isPackaged) {
     return false;
@@ -135,11 +175,9 @@ export function detectMacCodeSigned(
     return false;
   }
   try {
-    execFileSync('codesign', ['--verify', '--deep', '--strict', bundlePath], {
-      stdio: 'ignore',
-      timeout: 5_000,
-    });
-    return true;
+    runner.verify(bundlePath);
+    const details = runner.describe(bundlePath);
+    return parseMacCodesignInfo(details);
   } catch {
     return false;
   }
@@ -386,22 +424,43 @@ export function createDesktopUpdater(
           state.releaseUrl && isAllowedReleaseUrl(state.releaseUrl)
             ? state.releaseUrl
             : releasesPageUrl;
-        await options.openExternal?.(target);
+        try {
+          await options.openExternal?.(target);
+        } catch (error) {
+          emit({
+            ...state,
+            status: 'error',
+            errorMessage: error instanceof Error ? error.message : String(error),
+          });
+        }
         return;
       }
 
-      const autoUpdater = await ensureAutoUpdater();
-      if (state.status === 'downloaded') {
-        autoUpdater.quitAndInstall();
-        return;
-      }
-      if (state.status === 'available') {
-        emit({
-          ...state,
-          status: 'downloading',
-          progressPercent: 0,
-        });
-        await autoUpdater.downloadUpdate();
+      try {
+        const autoUpdater = await ensureAutoUpdater();
+        if (state.status === 'downloaded') {
+          autoUpdater.quitAndInstall();
+          return;
+        }
+        if (state.status === 'available') {
+          emit({
+            ...state,
+            status: 'downloading',
+            progressPercent: 0,
+          });
+          await autoUpdater.downloadUpdate();
+        }
+      } catch (error) {
+        const next: UpdateCheckState = {
+          status: 'error',
+          mode,
+          currentVersion: state.currentVersion,
+          ...(state.latestVersion ? { latestVersion: state.latestVersion } : {}),
+          ...(state.releaseUrl ? { releaseUrl: state.releaseUrl } : {}),
+          ...(state.releaseNotes ? { releaseNotes: state.releaseNotes } : {}),
+          errorMessage: error instanceof Error ? error.message : String(error),
+        };
+        emit(next);
       }
     },
   };

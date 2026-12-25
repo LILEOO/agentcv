@@ -57,6 +57,9 @@ function isStrictlyValidLoopbackRuntime(
   if (parsed.hostname !== '127.0.0.1') return false;
   if (parsed.username || parsed.password) return false;
   if (parsed.port !== String(runtime.port)) return false;
+  if (parsed.pathname !== '/') return false;
+  if (parsed.search !== '') return false;
+  if (parsed.hash !== '') return false;
   return true;
 }
 
@@ -113,6 +116,7 @@ async function fetchWithTimeout(
   try {
     return await fetch(url, {
       ...init,
+      redirect: 'error',
       signal: controller.signal,
     });
   } finally {
@@ -123,7 +127,7 @@ async function fetchWithTimeout(
 async function probeLiveDesktop(runtime: DesktopRuntimeInfo): Promise<boolean> {
   try {
     const res = await fetchWithTimeout(
-      `${runtime.baseUrl}/api/internal/health`,
+      `http://127.0.0.1:${runtime.port}/api/internal/health`,
       {
         method: 'GET',
         headers: {
@@ -146,7 +150,7 @@ async function postLiveInternal<T>(
   body: Record<string, unknown>,
 ): Promise<T> {
   const res = await fetchWithTimeout(
-    `${runtime.baseUrl}${pathname}`,
+    `http://127.0.0.1:${runtime.port}${pathname}`,
     {
       method: 'POST',
       headers: {

@@ -1,7 +1,12 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   compareSemver,
   createDesktopUpdater,
+  detectMacCodeSigned,
+  parseMacCodesignInfo,
   resolveUpdateMode,
   type AutoUpdaterLike,
 } from '../src/main/updater.js';
@@ -146,5 +151,123 @@ describe('desktop updater', () => {
       });
       expect(autoUpdater.autoDownload).toBe(false);
     }
+  });
+
+  it('distinguishes ad-hoc signed macOS bundles from Developer ID signed bundles', () => {
+    const adhocOutput = [
+      'Executable=/Applications/AgentCV.app/Contents/MacOS/AgentCV',
+      'Identifier=dev.agentcv.desktop',
+      'Format=app bundle with Mach-O universal (x86_64 arm64)',
+      'Signature=adhoc',
+      'TeamIdentifier=not set',
+    ].join('\n');
+    const devCertOutput = [
+      'Executable=/Applications/AgentCV.app/Contents/MacOS/AgentCV',
+      'Authority=Apple Development: Example Dev (TEAM123456)',
+      'TeamIdentifier=TEAM123456',
+    ].join('\n');
+    const developerIdMissingTeam = [
+      'Authority=Developer ID Application: Example Corp (TEAM123456)',
+      'TeamIdentifier=not set',
+    ].join('\n');
+    const developerIdOutput = [
+      'Executable=/Applications/AgentCV.app/Contents/MacOS/AgentCV',
+      'Authority=Developer ID Application: Example Corp (TEAM123456)',
+      'Authority=Developer ID Certification Authority',
+      'TeamIdentifier=TEAM123456',
+    ].join('\n');
+
+    expect(parseMacCodesignInfo(adhocOutput)).toBe(false);
+    expect(parseMacCodesignInfo(devCertOutput)).toBe(false);
+    expect(parseMacCodesignInfo(developerIdMissingTeam)).toBe(false);
+    expect(parseMacCodesignInfo(developerIdOutput)).toBe(true);
+
+    if (process.platform === 'darwin') {
+      const dir = mkdtempSync(join(tmpdir(), 'agentcv-codesign-'));
+      const execPath = join(dir, 'AgentCV.app', 'Contents', 'MacOS', 'AgentCV');
+      try {
+        mkdirSync(join(dir, 'AgentCV.app', 'Contents', 'MacOS'), { recursive: true });
+        writeFileSync(execPath, '', 'utf8');
+
+        // codesign --verify succeeds (does not throw) even for ad-hoc signed apps.
+        const adhocSigned = detectMacCodeSigned(execPath, true, {
+          verify: () => undefined,
+          describe: () => adhocOutput,
+        });
+        expect(adhocSigned).toBe(false);
+
+        const developerIdSigned = detectMacCodeSigned(execPath, true, {
+          verify: () => undefined,
+          describe: () => developerIdOutput,
+        });
+        expect(developerIdSigned).toBe(true);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('transitions to error state instead of hanging at downloading when downloadUpdate() rejects', async () => {
+    const autoUpdater = makeMockAutoUpdater();
+    autoUpdater.checkForUpdates.mockResolvedValue({
+      updateInfo: { version: '0.2.5' },
+    });
+    autoUpdater.downloadUpdate.mockRejectedValue(new Error('network reset'));
+    const seenStates: string[] = [];
+
+    const updater = createDesktopUpdater({
+      currentVersion: '0.1.0',
+      platform: 'win32',
+      isSigned: false,
+      isPortable: false,
+      autoUpdater,
+      fetchImpl: vi.fn(),
+      openExternal: vi.fn(),
+      onStateChange: (next) => seenStates.push(next.status),
+    });
+
+    await updater.checkForUpdates();
+    await expect(updater.installOrOpenUpdate()).resolves.toBeUndefined();
+
+    expect(seenStates).toContain('downloading');
+    expect(updater.getState()).toMatchObject({
+      status: 'error',
+      mode: 'auto-install',
+      currentVersion: '0.1.0',
+      latestVersion: '0.2.5',
+      errorMessage: 'network reset',
+    });
+  });
+
+  it('transitions to error state when autoUpdater initialization throws during installOrOpenUpdate()', async () => {
+    const updater = createDesktopUpdater({
+      currentVersion: '0.1.0',
+      platform: 'darwin',
+      isSigned: true,
+      isPortable: false,
+      autoUpdater: {
+        get autoDownload() {
+          return false;
+        },
+        set autoDownload(_val: boolean) {
+          throw new Error('autoUpdater unavailable');
+        },
+        on() {
+          return undefined;
+        },
+        checkForUpdates: vi.fn(),
+        downloadUpdate: vi.fn(),
+        quitAndInstall: vi.fn(),
+      },
+      fetchImpl: vi.fn(),
+      openExternal: vi.fn(),
+    });
+
+    await expect(updater.installOrOpenUpdate()).resolves.toBeUndefined();
+    expect(updater.getState()).toMatchObject({
+      status: 'error',
+      mode: 'auto-install',
+      errorMessage: 'autoUpdater unavailable',
+    });
   });
 });
