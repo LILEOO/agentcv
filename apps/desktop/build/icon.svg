@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="160" y1="96" x2="864" y2="928" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1D1D20" />
+      <stop offset="1" stop-color="#101012" />
+    </linearGradient>
+    <linearGradient id="paper" x1="288" y1="184" x2="736" y2="840" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" />
+      <stop offset="1" stop-color="#F1F3F6" />
+    </linearGradient>
+    <linearGradient id="accentRed" x1="348" y1="286" x2="520" y2="338" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D94B43" />
+      <stop offset="1" stop-color="#C03933" />
+    </linearGradient>
+    <linearGradient id="accentBlue" x1="650" y1="680" x2="808" y2="838" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3B82F6" />
+      <stop offset="1" stop-color="#1D4ED8" />
+    </linearGradient>
+    <filter id="paperShadow" x="210" y="132" width="604" height="784" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="22" stdDeviation="28" flood-color="#000000" flood-opacity="0.42" />
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#000000" flood-opacity="0.22" />
+    </filter>
+    <filter id="badgeShadow" x="612" y="648" width="232" height="232" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#0F172A" flood-opacity="0.38" />
+    </filter>
+    <clipPath id="avatarClip">
+      <circle cx="642" cy="296" r="42" />
+    </clipPath>
+  </defs>
+
+  <!-- Apple-proportioned macOS squircle base -->
+  <rect x="100" y="100" width="824" height="824" rx="188" fill="url(#bg)" />
+  <rect x="101.5" y="101.5" width="821" height="821" rx="186.5" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="3" />
+
+  <!-- Subtle back page layer for depth -->
+  <rect x="308" y="212" width="440" height="596" rx="48" transform="rotate(4 528 510)" fill="#E2E6EC" fill-opacity="0.18" />
+
+  <!-- Main A4 document sheet -->
+  <g filter="url(#paperShadow)">
+    <rect x="280" y="182" width="464" height="632" rx="46" fill="url(#paper)" />
+  </g>
+  <rect x="281" y="183" width="462" height="630" rx="45" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="2" />
+
+  <!-- Header bar & avatar circle -->
+  <rect x="344" y="256" width="212" height="40" rx="20" fill="url(#accentRed)" />
+  <rect x="344" y="318" width="152" height="18" rx="9" fill="#1F2328" fill-opacity="0.72" />
+  <circle cx="642" cy="296" r="42" fill="#E8ECF2" />
+  <g clip-path="url(#avatarClip)">
+    <circle cx="642" cy="286" r="14" fill="#94A3B8" />
+    <ellipse cx="642" cy="332" rx="28" ry="26" fill="#94A3B8" />
+  </g>
+
+  <!-- Divider -->
+  <rect x="344" y="378" width="336" height="4" rx="2" fill="#E2E8F0" />
+
+  <!-- Clean resume body lines -->
+  <rect x="344" y="420" width="116" height="18" rx="9" fill="#C8433D" fill-opacity="0.88" />
+  <rect x="344" y="458" width="336" height="16" rx="8" fill="#334155" fill-opacity="0.26" />
+  <rect x="344" y="490" width="292" height="16" rx="8" fill="#334155" fill-opacity="0.2" />
+
+  <rect x="344" y="544" width="136" height="18" rx="9" fill="#2563EB" fill-opacity="0.85" />
+  <rect x="344" y="582" width="318" height="16" rx="8" fill="#334155" fill-opacity="0.26" />
+  <rect x="344" y="614" width="256" height="16" rx="8" fill="#334155" fill-opacity="0.2" />
+
+  <rect x="344" y="668" width="104" height="18" rx="9" fill="#334155" fill-opacity="0.58" />
+  <rect x="344" y="706" width="228" height="16" rx="8" fill="#334155" fill-opacity="0.2" />
+
+  <!-- Crisp blue vector sparkle badge (Agent-native mark) -->
+  <g filter="url(#badgeShadow)">
+    <rect x="646" y="676" width="164" height="164" rx="50" fill="url(#accentBlue)" />
+    <rect x="648" y="678" width="160" height="160" rx="48" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="4" />
+    <path
+      d="M728 708C732.5 734.5 751.5 753.5 778 758C751.5 762.5 732.5 781.5 728 808C723.5 781.5 704.5 762.5 678 758C704.5 753.5 723.5 734.5 728 708Z"
+      fill="#FFFFFF"
+    />
+  </g>
+</svg>

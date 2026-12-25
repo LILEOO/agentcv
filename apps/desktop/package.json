@@ -1,0 +1,36 @@
+{
+  "name": "@agentcv/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "main": "./out/main/index.mjs",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build:icons": "node scripts/build-icons.mjs",
+    "stage": "node scripts/stage-resources.mjs",
+    "build": "node scripts/stage-resources.mjs && electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run test",
+    "test:e2e": "playwright test --config=e2e/playwright.config.ts",
+    "pack:mac": "pnpm build && electron-builder --mac",
+    "pack:win": "pnpm build && electron-builder --win"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@agentcv/cli": "workspace:*",
+    "@agentcv/core": "workspace:*",
+    "@agentcv/exporter": "workspace:*",
+    "@agentcv/icons": "workspace:*",
+    "@agentcv/mcp": "workspace:*",
+    "@agentcv/templates": "workspace:*",
+    "@agentcv/web": "workspace:*",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "vite": "^6.2.2"
+  }
+}

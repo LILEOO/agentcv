@@ -6,11 +6,15 @@ import {
   type ResumeDocument,
   type ResumeStyle,
 } from '@agentcv/core';
-import type { IconRegistry } from '@agentcv/icons';
-import { renderResumeHtml } from '@agentcv/templates';
 import type { Page } from 'playwright-core';
-import { createBaseDirAssetResolver } from './assets.js';
 import { loadHtmlDocument, withBrowserPage } from './browser.js';
+import {
+  renderStandaloneResume,
+  type ResumeRenderOptions,
+} from './render.js';
+
+export type { ResumeRenderOptions } from './render.js';
+export { renderStandaloneResume } from './render.js';
 
 const A4_HEIGHT_MM = 297;
 const MM_PER_PX = 25.4 / 96;
@@ -19,12 +23,6 @@ export interface PageMetrics {
   contentHeightMm: number;
   pageCount: number;
   overflowMm: number;
-}
-
-export interface ResumeRenderOptions {
-  icons?: IconRegistry;
-  iconColorMode?: 'brand' | 'monochrome';
-  baseDir?: string;
 }
 
 export interface MeasureResumeOptions extends ResumeRenderOptions {
@@ -44,24 +42,6 @@ interface MeasurableStyle {
   sectionGap: number;
   lineHeight: number;
   fontSize: number;
-}
-
-export function renderStandaloneResume(
-  doc: ResumeDocument,
-  opts: ResumeRenderOptions = {},
-): string {
-  const rendered = renderResumeHtml(doc, {
-    standalone: true,
-    icons: opts.icons,
-    iconColorMode: opts.iconColorMode,
-    resolveAssetUrl: createBaseDirAssetResolver(opts.baseDir),
-  });
-
-  if (!rendered.fullDocumentHtml) {
-    throw new Error('Failed to render standalone resume HTML');
-  }
-
-  return rendered.fullDocumentHtml;
 }
 
 function resolveTargetPages(targetPages: unknown): number {
