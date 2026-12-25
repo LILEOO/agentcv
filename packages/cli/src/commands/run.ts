@@ -9,6 +9,7 @@ import { runIconsCommand } from './icons.js';
 import { runInitCommand } from './init.js';
 import { runInspectCommand } from './inspect.js';
 import { runMcpCommand } from './mcp.js';
+import { runSetupMcpCommand } from './setup-mcp.js';
 import { runStyleCommand } from './style.js';
 import type { CliDependencies, CommandContext } from './types.js';
 
@@ -29,6 +30,7 @@ Usage:
   agentcv fit [file] [--target-pages 1] [--dry-run] [--json]
   agentcv export [file] [--format pdf|png|html] [--out <path>] [--json]
   agentcv mcp [file]
+  agentcv setup-mcp [--host claude|cursor|codex|agy|all] [--workspace <dir>] [--install-skills|--no-skills] [--dry-run] [--json]
 `;
 
 function isImplicitDevArg(arg: string): boolean {
@@ -98,6 +100,8 @@ export async function runCli(
         return await runExportCommand(rest, context);
       case 'mcp':
         return await runMcpCommand(rest, context);
+      case 'setup-mcp':
+        return await runSetupMcpCommand(rest, context);
       default:
         throw new Error(`Unknown command: ${command}\n\n${USAGE}`);
     }

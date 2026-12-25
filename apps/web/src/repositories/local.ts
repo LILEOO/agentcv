@@ -39,7 +39,7 @@ export class LocalRepository implements DocumentRepository {
     };
     return {
       path: data.path,
-      fileName: data.fileName ?? data.path.split('/').pop() ?? 'resume.md',
+      fileName: data.fileName ?? data.path.split(/[/\\]/).pop() ?? 'resume.md',
       content: data.content,
       revision: data.revision,
       historyCount: data.historyCount ?? 0,

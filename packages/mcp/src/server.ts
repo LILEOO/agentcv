@@ -296,6 +296,10 @@ export function createAgentCvMcpServer(
   const resolvePath = createPathResolver(
     options.defaultFilePath,
     options.cwd,
+    {
+      homeDir: options.homeDir,
+      readRuntime: options.readRuntime,
+    },
   );
   server.registerResource(
     'resume-current',

@@ -16,6 +16,7 @@ import {
   exportResumePdf,
   exportResumePng,
   fitResumeOnePage,
+  resolveChromiumExecutablePath,
 } from '../src/index.js';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -223,4 +224,43 @@ describe('@agentcv/exporter', () => {
     },
     30000,
   );
+
+  it('includes Microsoft Edge as a Windows executable candidate', () => {
+    const dir = makeTempDir('agentcv-win-edge-');
+    const edgePath = path.join(dir, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+    mkdirSync(path.dirname(edgePath), { recursive: true });
+    writeFileSync(edgePath, 'fake-edge', 'utf8');
+
+    const prevPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+    const prevProgramFiles = process.env.PROGRAMFILES;
+    const prevProgramFilesX86 = process.env['PROGRAMFILES(X86)'];
+    const prevLocalAppData = process.env.LOCALAPPDATA;
+    const prevChromePath = process.env.AGENTCV_CHROME_PATH;
+    const prevPlaywrightPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
+
+    try {
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      process.env.PROGRAMFILES = dir;
+      delete process.env['PROGRAMFILES(X86)'];
+      delete process.env.LOCALAPPDATA;
+      delete process.env.AGENTCV_CHROME_PATH;
+      process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(dir, 'empty-cache');
+
+      expect(resolveChromiumExecutablePath()).toBe(edgePath);
+    } finally {
+      if (prevPlatform) {
+        Object.defineProperty(process, 'platform', prevPlatform);
+      }
+      if (prevProgramFiles === undefined) delete process.env.PROGRAMFILES;
+      else process.env.PROGRAMFILES = prevProgramFiles;
+      if (prevProgramFilesX86 === undefined) delete process.env['PROGRAMFILES(X86)'];
+      else process.env['PROGRAMFILES(X86)'] = prevProgramFilesX86;
+      if (prevLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = prevLocalAppData;
+      if (prevChromePath === undefined) delete process.env.AGENTCV_CHROME_PATH;
+      else process.env.AGENTCV_CHROME_PATH = prevChromePath;
+      if (prevPlaywrightPath === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+      else process.env.PLAYWRIGHT_BROWSERS_PATH = prevPlaywrightPath;
+    }
+  });
 });

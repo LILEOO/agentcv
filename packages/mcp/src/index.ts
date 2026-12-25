@@ -9,6 +9,8 @@ export {
   type McpToolHandlers,
   type McpToolInputs,
   type McpToolName,
+  type PathResolverOptions,
+  type RuntimePointerLike,
 } from './tools.js';
 export {
   createAgentCvMcpServer,

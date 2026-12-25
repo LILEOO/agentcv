@@ -69,6 +69,7 @@ function getSystemExecutableCandidates(): string[] {
     return roots.flatMap((root) => [
       path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'),
       path.join(root, 'Chromium', 'Application', 'chrome.exe'),
+      path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
     ]);
   }
 

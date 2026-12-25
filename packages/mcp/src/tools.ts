@@ -17,13 +17,10 @@ import {
   updateFrontmatter,
   type ResumeFrontmatterPatch,
 } from '@agentcv/core';
-import {
-  exportResumePdf,
-  exportResumePng,
-  fitResumeOnePage,
-  type ExportResumePdfResult,
-  type ExportResumePngResult,
-  type FitResumeOnePageResult,
+import type {
+  ExportResumePdfResult,
+  ExportResumePngResult,
+  FitResumeOnePageResult,
 } from '@agentcv/exporter';
 import type { IconEntry } from '@agentcv/icons';
 import {
@@ -35,7 +32,13 @@ import {
   WorkspaceService,
   createResumeFile,
   duplicateResumeFile,
+  getGlobalDefaultWorkspaceDir,
+  isProcessAlive,
+  isTopLevelMarkdownInDir,
   listWorkspaceResumes,
+  readActiveWorkspacePointer,
+  readDesktopRuntime,
+  resolveExporterAdapter,
   type ExporterAdapter,
   type JournalEntry,
   type ResumeSummary,
@@ -208,10 +211,23 @@ export const mcpToolDescriptions: Record<McpToolName, string> = {
     'Duplicate a resume in its own workspace directory for JD-specific tailoring without overwriting existing files.',
 };
 
+export interface RuntimePointerLike {
+  pid: number;
+  activeFilePath: string;
+  workspaceDir: string;
+}
+
+export interface PathResolverOptions {
+  homeDir?: string;
+  readRuntime?: () => RuntimePointerLike | null;
+}
+
 export interface McpToolDependencies {
   defaultFilePath?: string;
   exporter?: Partial<ExporterAdapter>;
   cwd?: string;
+  homeDir?: string;
+  readRuntime?: () => RuntimePointerLike | null;
 }
 
 export interface IconSearchResult {
@@ -247,25 +263,52 @@ function normalizedOptional(value?: string): string | undefined {
 export function createPathResolver(
   defaultFilePath?: string,
   cwd?: string,
+  options: PathResolverOptions = {},
 ): (toolPath?: string) => string {
   return (toolPath?: string): string => {
     const baseCwd = cwd ? resolve(cwd) : process.cwd();
-    const chosen =
-      normalizedOptional(toolPath) ??
-      normalizedOptional(defaultFilePath) ??
-      normalizedOptional(process.env.AGENTCV_FILE) ??
-      'resume.md';
-    return resolve(baseCwd, chosen);
-  };
-}
+    const explicitToolPath = normalizedOptional(toolPath);
+    if (explicitToolPath) {
+      return resolve(baseCwd, explicitToolPath);
+    }
 
-function resolveMcpExporter(
-  overrides?: Partial<ExporterAdapter>,
-): ExporterAdapter {
-  return {
-    fitResumeOnePage: overrides?.fitResumeOnePage ?? fitResumeOnePage,
-    exportResumePdf: overrides?.exportResumePdf ?? exportResumePdf,
-    exportResumePng: overrides?.exportResumePng ?? exportResumePng,
+    const pinnedDefaultPath = normalizedOptional(defaultFilePath);
+    if (pinnedDefaultPath) {
+      return resolve(baseCwd, pinnedDefaultPath);
+    }
+
+    const pinnedEnvPath = normalizedOptional(process.env.AGENTCV_FILE);
+    if (pinnedEnvPath) {
+      return resolve(baseCwd, pinnedEnvPath);
+    }
+
+    const runtime = options.readRuntime
+      ? options.readRuntime()
+      : readDesktopRuntime(options.homeDir);
+    if (
+      runtime &&
+      isProcessAlive(runtime.pid) &&
+      typeof runtime.activeFilePath === 'string' &&
+      typeof runtime.workspaceDir === 'string' &&
+      isTopLevelMarkdownInDir(runtime.workspaceDir, runtime.activeFilePath)
+    ) {
+      return resolve(runtime.activeFilePath);
+    }
+
+    const pointer = readActiveWorkspacePointer(options.homeDir);
+    if (pointer && existsSync(pointer.activeFilePath)) {
+      return resolve(pointer.activeFilePath);
+    }
+
+    const globalDefault = join(
+      getGlobalDefaultWorkspaceDir(options.homeDir),
+      'resume.md',
+    );
+    if (existsSync(globalDefault)) {
+      return globalDefault;
+    }
+
+    return resolve(baseCwd, 'resume.md');
   };
 }
 
@@ -405,8 +448,11 @@ export interface McpToolHandlers {
 export function createMcpToolHandlers(
   deps: McpToolDependencies = {},
 ): McpToolHandlers {
-  const resolvePath = createPathResolver(deps.defaultFilePath, deps.cwd);
-  const exporter = resolveMcpExporter(deps.exporter);
+  const resolvePath = createPathResolver(deps.defaultFilePath, deps.cwd, {
+    homeDir: deps.homeDir,
+    readRuntime: deps.readRuntime,
+  });
+  const exporter = resolveExporterAdapter(deps.exporter);
   const baseCwd = deps.cwd ? resolve(deps.cwd) : process.cwd();
 
   return {
