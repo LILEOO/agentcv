@@ -2,6 +2,7 @@
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDesktopAwareExporter } from './desktop-exporter-bridge.js';
 import {
   runMcpStdioServer,
   startAgentCvMcpServer,
@@ -9,6 +10,7 @@ import {
 } from './server.js';
 
 export {
+  createDesktopAwareExporter,
   runMcpStdioServer,
   startAgentCvMcpServer,
   startMcpStdioServer,
@@ -39,6 +41,12 @@ async function main(): Promise<void> {
 
   await startMcpStdioServer({
     ...(defaultFilePath ? { defaultFilePath } : {}),
+    exporter: createDesktopAwareExporter({
+      electronExecPath:
+        process.env.AGENTCV_ELECTRON_EXEC_PATH ||
+        process.env.AGENTCV_DESKTOP_ELECTRON_PATH ||
+        undefined,
+    }),
   });
 }
 

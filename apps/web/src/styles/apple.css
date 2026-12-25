@@ -47,6 +47,22 @@ body,
   border-bottom: 1px solid var(--surface-border);
 }
 
+.acv-drag-region {
+  -webkit-app-region: drag;
+}
+
+.acv-no-drag,
+.acv-drag-region button,
+.acv-drag-region a,
+.acv-drag-region input,
+.acv-drag-region select,
+.acv-drag-region textarea,
+.acv-drag-region label,
+.acv-drag-region [role="tablist"],
+.acv-drag-region .acv-popover {
+  -webkit-app-region: no-drag;
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .acv-chrome {
     background: var(--surface-editor);

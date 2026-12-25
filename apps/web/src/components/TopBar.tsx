@@ -1,14 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
 import {
   ArrowLeft,
+  ChevronDown,
   Download,
   FileCode2,
+  FolderOpen,
+  FolderSync,
   History,
   Image as ImageIcon,
   LayoutTemplate,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Printer,
   SlidersHorizontal,
   Sparkles,
@@ -17,6 +21,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { RuntimeMode } from '../repositories/types';
+import { getPathBasename, type DesktopPlatform } from '../desktop-bridge';
 
 export type EditorMode = 'visual' | 'md';
 
@@ -43,6 +48,14 @@ export interface TopBarProps {
   onImportMarkdown: (file: File) => void;
   onExport: (format: 'pdf' | 'png' | 'md' | 'print') => void;
   exportingFormat: string | null;
+  desktopPlatform?: DesktopPlatform;
+  workspaceDir?: string;
+  recentWorkspaces?: string[];
+  onPickWorkspace?: () => void;
+  onSwitchWorkspace?: (dir: string) => void;
+  onOpenMarkdownDialog?: () => void;
+  onRevealWorkspace?: () => void;
+  onOpenAgentConnect?: () => void;
 }
 
 export function TopBar({
@@ -68,26 +81,51 @@ export function TopBar({
   onImportMarkdown,
   onExport,
   exportingFormat,
+  desktopPlatform,
+  workspaceDir,
+  recentWorkspaces = [],
+  onPickWorkspace,
+  onSwitchWorkspace,
+  onOpenMarkdownDialog,
+  onRevealWorkspace,
+  onOpenAgentConnect,
 }: TopBarProps) {
   const [exportOpen, setExportOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const exportRef = useRef<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (!exportOpen) return;
+    if (!exportOpen && !workspaceOpen) return;
     const onOutside = (e: MouseEvent) => {
       if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
         setExportOpen(false);
       }
+      if (workspaceRef.current && !workspaceRef.current.contains(e.target as Node)) {
+        setWorkspaceOpen(false);
+      }
     };
     window.addEventListener('mousedown', onOutside);
     return () => window.removeEventListener('mousedown', onOutside);
-  }, [exportOpen]);
+  }, [exportOpen, workspaceOpen]);
+
+  const isDesktop = Boolean(desktopPlatform);
+  const safeAreaClass =
+    desktopPlatform === 'darwin'
+      ? 'pl-[78px] pr-3 sm:pr-4 acv-drag-region'
+      : desktopPlatform === 'win32'
+        ? 'pl-3 sm:pl-4 pr-[138px] acv-drag-region'
+        : isDesktop
+          ? 'px-3 sm:px-4 acv-drag-region'
+          : 'px-3 sm:px-4';
+  const workspaceLabel = workspaceDir ? getPathBasename(workspaceDir) : '工作区';
 
   return (
     <header
-      className="acv-chrome no-print z-30 flex h-13 shrink-0 items-center justify-between gap-2 px-3 sm:px-4"
+      className={`acv-chrome no-print z-30 flex h-13 shrink-0 items-center justify-between gap-2 ${safeAreaClass}`}
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+      data-testid="top-bar"
     >
       {/* Left: My Resumes + Active File + Collapse Toggle */}
       <div className="flex min-w-0 items-center gap-2">
@@ -106,18 +144,113 @@ export function TopBar({
         </button>
 
         <div className="hidden min-w-0 leading-tight sm:block">
-          <div className="max-w-[160px] truncate text-[13px] font-semibold tracking-[-0.015em]">
+          <div className={`${isDesktop ? 'max-w-[104px]' : 'max-w-[140px]'} truncate text-[13px] font-semibold tracking-[-0.015em]`}>
             {fileName}
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]" data-testid="sync-status">
             <span
-              className={`inline-block h-1.5 w-1.5 rounded-full ${
+              className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
                 runtimeMode === 'local' ? 'bg-emerald-500' : 'bg-sky-500'
               }`}
             />
-            <span className="truncate">{statusText}</span>
+            <span className={`${isDesktop ? 'max-w-[92px]' : ''} truncate`}>{statusText}</span>
           </div>
         </div>
+
+        {isDesktop && (
+          <div ref={workspaceRef} className="relative hidden md:block">
+            <button
+              type="button"
+              className="acv-btn px-2 py-1 text-[11.5px]"
+              onClick={() => setWorkspaceOpen((v) => !v)}
+              title={workspaceDir ? `当前工作区：${workspaceDir}` : '切换工作区'}
+              data-testid="btn-workspace-switcher"
+            >
+              <FolderOpen size={13} className="text-[var(--text-secondary)]" />
+              <span className="hidden max-w-[92px] truncate 2xl:inline">{workspaceLabel}</span>
+              <ChevronDown size={12} className="text-[var(--text-secondary)]" />
+            </button>
+
+            {workspaceOpen && (
+              <div
+                className="acv-popover absolute top-full left-0 mt-2 w-68 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] p-1.5 shadow-xl"
+                style={{ transformOrigin: 'top left' }}
+                data-testid="workspace-switcher-popover"
+              >
+                {workspaceDir && (
+                  <div className="border-b border-[var(--surface-border)] px-2.5 py-2">
+                    <div className="text-[10.5px] font-medium text-[var(--text-secondary)]">
+                      当前工作区
+                    </div>
+                    <div className="truncate font-mono text-[11.5px]" title={workspaceDir}>
+                      {workspaceDir}
+                    </div>
+                  </div>
+                )}
+                <div className="py-1">
+                  <button
+                    type="button"
+                    className="acv-menu-item"
+                    onClick={() => {
+                      setWorkspaceOpen(false);
+                      onPickWorkspace?.();
+                    }}
+                  >
+                    <FolderSync size={14} className="text-[var(--accent)]" />
+                    <span>切换工作区文件夹…</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="acv-menu-item"
+                    onClick={() => {
+                      setWorkspaceOpen(false);
+                      onOpenMarkdownDialog?.();
+                    }}
+                  >
+                    <FileCode2 size={14} />
+                    <span>打开本地 .md 文件…</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="acv-menu-item"
+                    onClick={() => {
+                      setWorkspaceOpen(false);
+                      onRevealWorkspace?.();
+                    }}
+                  >
+                    <FolderOpen size={14} />
+                    <span>{desktopPlatform === 'darwin' ? '在 Finder 中显示' : '在文件夹中显示'}</span>
+                  </button>
+                </div>
+                {recentWorkspaces.filter((dir) => dir !== workspaceDir).length > 0 && (
+                  <div className="border-t border-[var(--surface-border)] pt-1">
+                    <div className="px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-secondary)]">
+                      最近工作区
+                    </div>
+                    {recentWorkspaces
+                      .filter((dir) => dir !== workspaceDir)
+                      .slice(0, 5)
+                      .map((dir) => (
+                        <button
+                          key={dir}
+                          type="button"
+                          className="acv-menu-item"
+                          title={dir}
+                          onClick={() => {
+                            setWorkspaceOpen(false);
+                            onSwitchWorkspace?.(dir);
+                          }}
+                        >
+                          <FolderOpen size={13} className="shrink-0 text-[var(--text-secondary)]" />
+                          <span className="truncate">{getPathBasename(dir)}</span>
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <button
           type="button"
@@ -131,10 +264,10 @@ export function TopBar({
       </div>
 
       {/* Center: Mode Switcher & Core Workbench Tools */}
-      <div className="hidden items-center gap-1.5 lg:flex">
+      <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
         {/* Zero-animation instant Apple Segmented Control (⌘+M) */}
         <div
-          className="inline-flex rounded-full border border-[var(--surface-border)] bg-black/5 p-0.5 dark:bg-white/10"
+          className="inline-flex shrink-0 rounded-full border border-[var(--surface-border)] bg-black/5 p-0.5 whitespace-nowrap dark:bg-white/10"
           role="tablist"
           aria-label="编辑模式"
         >
@@ -144,7 +277,7 @@ export function TopBar({
             aria-selected={editorMode === 'visual'}
             data-testid="mode-tab-visual"
             onClick={() => onEditorModeChange('visual')}
-            className={`rounded-full px-3 py-1 text-[12px] font-medium ${
+            className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium ${
               editorMode === 'visual'
                 ? 'bg-[var(--surface-editor)] text-[var(--text-primary)] shadow-sm'
                 : 'text-[var(--text-secondary)]'
@@ -159,7 +292,7 @@ export function TopBar({
             aria-selected={editorMode === 'md'}
             data-testid="mode-tab-md"
             onClick={() => onEditorModeChange('md')}
-            className={`rounded-full px-3 py-1 text-[12px] font-medium ${
+            className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium ${
               editorMode === 'md'
                 ? 'bg-[var(--surface-editor)] text-[var(--text-primary)] shadow-sm'
                 : 'text-[var(--text-secondary)]'
@@ -172,27 +305,27 @@ export function TopBar({
 
         <button
           type="button"
-          className="acv-btn"
+          className={`acv-btn ${isDesktop ? 'px-2.5' : ''}`}
           onClick={onOpenTemplates}
           data-testid="btn-templates"
         >
           <LayoutTemplate size={14} />
-          <span>模板中心</span>
+          <span>{isDesktop ? '模板' : '模板中心'}</span>
         </button>
 
         <button
           type="button"
-          className="acv-btn"
+          className={`acv-btn ${isDesktop ? 'px-2.5' : ''}`}
           onClick={onOpenStyle}
           data-testid="btn-style"
         >
           <SlidersHorizontal size={14} />
-          <span>风格与排版</span>
+          <span>{isDesktop ? '风格' : '风格与排版'}</span>
         </button>
 
         <button
           type="button"
-          className="acv-btn"
+          className={`acv-btn ${isDesktop ? 'px-2.5' : ''}`}
           onClick={onOpenPhoto}
           data-testid="btn-photo"
         >
@@ -202,7 +335,7 @@ export function TopBar({
 
         <button
           type="button"
-          className="acv-btn"
+          className={`acv-btn ${isDesktop ? 'px-2.5' : ''}`}
           onClick={onFitOnePage}
           disabled={isFitting}
           data-testid="btn-fit-one-page"
@@ -212,9 +345,9 @@ export function TopBar({
         </button>
       </div>
 
-      {/* Right: Zoom, Import, History, Theme, Export */}
+      {/* Right: Zoom, Import, History, Theme, Agent, Export */}
       <div className="flex items-center gap-1.5">
-        <label className="hidden items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] xl:flex">
+        <label className={`hidden items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] ${isDesktop ? '2xl:flex' : 'xl:flex'}`}>
           <span className="w-8 text-right tabular-nums">{Math.round(zoom * 100)}%</span>
           <input
             type="range"
@@ -266,6 +399,20 @@ export function TopBar({
         >
           {colorTheme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
         </button>
+
+        {isDesktop && (
+          <button
+            type="button"
+            className="acv-btn px-2.5 py-1.5 text-[12px]"
+            onClick={onOpenAgentConnect}
+            title="接入 AI Agent (MCP + Skill)"
+            data-testid="btn-agent-connect"
+          >
+            <Plug size={13} className="text-[var(--accent)]" />
+            <span className="hidden 2xl:inline">接入 AI Agent</span>
+            <span className="2xl:hidden">AI Agent</span>
+          </button>
+        )}
 
         <div ref={exportRef} className="relative">
           <button

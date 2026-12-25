@@ -1,37 +1,55 @@
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   BrowserWindow,
+  Menu,
   app,
-  ipcMain,
   nativeTheme,
   screen,
   shell,
 } from 'electron';
+import { syncInstalledMcpHosts } from '@agentcv/cli';
 import { runExportWorkerFromStdio } from './export-worker.js';
+import {
+  openExternalMarkdownWithPrompt,
+  openMarkdownFileDialog,
+  pickWorkspaceFolderDialog,
+  registerDesktopIpcHandlers,
+  revealTargetInFolder,
+  type DesktopMenuCommand,
+} from './ipc.js';
+import { buildDesktopMenu } from './menu.js';
 import { RuntimeRegistry } from './runtime-registry.js';
 import { DesktopServerHost } from './server-host.js';
 import { StateStore } from './state-store.js';
+import { createDesktopUpdater } from './updater.js';
 
 const EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 const currentDir = dirname(fileURLToPath(import.meta.url));
 
-function resolveStaticWebDir(): string {
+function resolveStagedResource(relativePath: string): string {
   const candidates = app.isPackaged
-    ? [join(process.resourcesPath, 'web-dist')]
+    ? [join(process.resourcesPath, relativePath)]
     : [
-        join(app.getAppPath(), '.stage', 'web-dist'),
-        join(currentDir, '../../.stage/web-dist'),
-        join(app.getAppPath(), '../web/dist'),
+        join(app.getAppPath(), '.stage', relativePath),
+        join(currentDir, '../../.stage', relativePath),
       ];
-
   for (const candidate of candidates) {
-    if (existsSync(join(candidate, 'index.html'))) {
+    if (existsSync(candidate)) {
       return candidate;
     }
   }
-  return candidates[0];
+  return candidates[0]!;
+}
+
+function resolveStaticWebDir(): string {
+  const staged = resolveStagedResource('web-dist');
+  if (existsSync(join(staged, 'index.html'))) {
+    return staged;
+  }
+  const fallback = join(app.getAppPath(), '../web/dist');
+  return existsSync(join(fallback, 'index.html')) ? fallback : staged;
 }
 
 function openExternalIfAllowed(rawUrl: string): void {
@@ -51,6 +69,19 @@ function isSameOrigin(targetUrl: string, allowedOrigin: string): boolean {
   } catch {
     return false;
   }
+}
+
+function extractMarkdownArgFromArgv(argv: readonly string[]): string | null {
+  for (let i = 1; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (!arg || arg.startsWith('-')) continue;
+    if (!arg.toLowerCase().endsWith('.md')) continue;
+    const candidate = resolve(arg);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
 }
 
 function persistWindowBounds(
@@ -76,11 +107,11 @@ function getWindowBackgroundColor(): string {
 function createMainWindow(
   serverUrl: string,
   stateStore: StateStore,
+  getAllowedOrigin: () => string,
 ): BrowserWindow {
   const loaded = stateStore.load();
   const displays = screen.getAllDisplays();
   const bounds = stateStore.clampWindowBounds(loaded.state.windowBounds, displays);
-  const allowedOrigin = new URL(serverUrl).origin;
 
   const isMac = process.platform === 'darwin';
   const isWin = process.platform === 'win32';
@@ -105,9 +136,9 @@ function createMainWindow(
       ? {
           titleBarStyle: 'hidden' as const,
           titleBarOverlay: {
-            color: dark ? '#18181b' : '#f5f5f7',
-            symbolColor: dark ? '#f4f4f5' : '#18181b',
-            height: 48,
+            color: dark ? '#1c1c1e' : '#f5f5f7',
+            symbolColor: dark ? '#f5f5f7' : '#1d1d1f',
+            height: 52,
           },
         }
       : {}),
@@ -116,6 +147,7 @@ function createMainWindow(
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      additionalArguments: [`--agentcv-app-version=${app.getVersion()}`],
     },
   });
 
@@ -129,7 +161,7 @@ function createMainWindow(
   });
 
   win.webContents.on('will-navigate', (event, targetUrl) => {
-    if (!isSameOrigin(targetUrl, allowedOrigin)) {
+    if (!isSameOrigin(targetUrl, getAllowedOrigin())) {
       event.preventDefault();
       openExternalIfAllowed(targetUrl);
     }
@@ -161,13 +193,37 @@ function bootstrapDesktopApp(): void {
   let stateStore: StateStore | null = null;
   let isQuitting = false;
   let shutdownComplete = false;
+  let pendingOpenFilePath: string | null = extractMarkdownArgFromArgv(process.argv);
 
-  app.on('second-instance', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (mainWindow.isMinimized()) {
-      mainWindow.restore();
+  const flushPendingOpenFile = () => {
+    if (!pendingOpenFilePath || !serverHost || !mainWindow) return;
+    const target = pendingOpenFilePath;
+    pendingOpenFilePath = null;
+    void openExternalMarkdownWithPrompt(serverHost, mainWindow, target);
+  };
+
+  // Must be registered synchronously before app 'ready' for macOS Finder double-clicks.
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    if (!filePath || !filePath.toLowerCase().endsWith('.md')) return;
+    if (serverHost && mainWindow && !mainWindow.isDestroyed()) {
+      void openExternalMarkdownWithPrompt(serverHost, mainWindow, filePath);
+    } else {
+      pendingOpenFilePath = filePath;
     }
-    mainWindow.focus();
+  });
+
+  app.on('second-instance', (_event, argv) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) {
+        mainWindow.restore();
+      }
+      mainWindow.focus();
+    }
+    const mdPath = extractMarkdownArgFromArgv(argv);
+    if (mdPath && serverHost && mainWindow && !mainWindow.isDestroyed()) {
+      void openExternalMarkdownWithPrompt(serverHost, mainWindow, mdPath);
+    }
   });
 
   const performShutdown = async (): Promise<void> => {
@@ -207,7 +263,11 @@ function bootstrapDesktopApp(): void {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length > 0) return;
     if (!serverHost || !stateStore) return;
-    mainWindow = createMainWindow(serverHost.getStatus().serverUrl, stateStore);
+    mainWindow = createMainWindow(
+      serverHost.getStatus().serverUrl,
+      stateStore,
+      () => new URL(serverHost!.getStatus().serverUrl).origin,
+    );
   });
 
   const handleSignal = () => {
@@ -216,45 +276,102 @@ function bootstrapDesktopApp(): void {
   process.once('SIGINT', handleSignal);
   process.once('SIGTERM', handleSignal);
 
-  void app.whenReady().then(async () => {
-    stateStore = new StateStore({
-      stateFilePath: join(app.getPath('userData'), 'desktop-state.json'),
-    });
-    const runtimeRegistry = new RuntimeRegistry();
-    serverHost = new DesktopServerHost({
-      staticWebDir: resolveStaticWebDir(),
-      stateStore,
-      runtimeRegistry,
-      appVersion: app.getVersion(),
-      electronExecPath: process.execPath,
-    });
+  void app
+    .whenReady()
+    .then(async () => {
+      const desktopMcpEntryPath = resolveStagedResource(
+        join('mcp-server', 'mcp.mjs'),
+      );
+      const skillsSourceDir = resolveStagedResource('skills');
+      const desktopElectronExecPath = process.execPath;
 
-    const loaded = stateStore.load();
-    const status = await serverHost.start(
-      loaded.state.workspaceDir,
-      loaded.state.activeFileName,
-    );
+      stateStore = new StateStore({
+        stateFilePath: join(app.getPath('userData'), 'desktop-state.json'),
+      });
+      const runtimeRegistry = new RuntimeRegistry();
+      serverHost = new DesktopServerHost({
+        staticWebDir: resolveStaticWebDir(),
+        stateStore,
+        runtimeRegistry,
+        appVersion: app.getVersion(),
+        electronExecPath: desktopElectronExecPath,
+      });
 
-    ipcMain.handle('agentcv:get-status', () => {
-      const current = serverHost!.getStatus();
-      return {
-        workspaceDir: current.workspaceDir,
-        activeFileName: current.activeFileName,
-        serverUrl: current.serverUrl,
-        appVersion: current.appVersion,
-        recentWorkspaces: current.recentWorkspaces,
+      const loaded = stateStore.load();
+      const status = await serverHost.start(
+        loaded.state.workspaceDir,
+        loaded.state.activeFileName,
+      );
+
+      const updater = createDesktopUpdater({
+        currentVersion: app.getVersion(),
+        isPackaged: app.isPackaged,
+        openExternal: (url) => {
+          openExternalIfAllowed(url);
+        },
+        onStateChange: (nextState) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('agentcv:update-state', nextState);
+          }
+        },
+      });
+
+      registerDesktopIpcHandlers({
+        getMainWindow: () => mainWindow,
+        serverHost,
+        updater,
+        desktopMcpEntryPath,
+        desktopElectronExecPath,
+        skillsSourceDir,
+      });
+
+      const sendMenuCommand = (cmd: DesktopMenuCommand) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('agentcv:menu-command', cmd);
+        }
       };
-    });
 
-    mainWindow = createMainWindow(status.serverUrl, stateStore);
-  }).catch((error: unknown) => {
-    process.stderr.write(
-      `[agentcv-desktop] Failed to start: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,
-    );
-    void performShutdown().finally(() => {
-      app.exit(1);
+      const menu = buildDesktopMenu({
+        isMac: process.platform === 'darwin',
+        sendCommand: sendMenuCommand,
+        onSwitchWorkspace: () => {
+          void pickWorkspaceFolderDialog(serverHost!, mainWindow);
+        },
+        onOpenMarkdown: () => {
+          void openMarkdownFileDialog(serverHost!, mainWindow);
+        },
+        onRevealInFolder: () => {
+          revealTargetInFolder(serverHost!);
+        },
+        onCheckForUpdates: () => {
+          void updater.checkForUpdates();
+        },
+      });
+      Menu.setApplicationMenu(menu);
+
+      mainWindow = createMainWindow(
+        status.serverUrl,
+        stateStore,
+        () => new URL(serverHost!.getStatus().serverUrl).origin,
+      );
+      mainWindow.webContents.once('did-finish-load', () => {
+        flushPendingOpenFile();
+      });
+
+      // Non-blocking self-heal of registered MCP host launchers after upgrade/move.
+      void syncInstalledMcpHosts({
+        desktopMcpEntryPath,
+        desktopElectronExecPath,
+      }).catch(() => undefined);
+    })
+    .catch((error: unknown) => {
+      process.stderr.write(
+        `[agentcv-desktop] Failed to start: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,
+      );
+      void performShutdown().finally(() => {
+        app.exit(1);
+      });
     });
-  });
 }
 
 if (process.argv.includes('--export-worker')) {

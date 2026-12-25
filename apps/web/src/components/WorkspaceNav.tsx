@@ -1,14 +1,19 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ChevronDown,
+  FileCode2,
   FileText,
   FolderOpen,
+  FolderSync,
   LayoutTemplate,
   Moon,
+  Plug,
   Sun,
   Upload,
 } from 'lucide-react';
 import type { AppRoute } from '../routing';
+import { getPathBasename, type DesktopPlatform } from '../desktop-bridge';
 
 export interface WorkspaceNavProps {
   activeRoute: Exclude<AppRoute, 'editor'>;
@@ -19,6 +24,14 @@ export interface WorkspaceNavProps {
   onNavigate: (route: AppRoute) => void;
   onImportMarkdown: (file: File) => void;
   onToggleTheme: () => void;
+  desktopPlatform?: DesktopPlatform;
+  workspaceDir?: string;
+  recentWorkspaces?: string[];
+  onPickWorkspace?: () => void;
+  onSwitchWorkspace?: (dir: string) => void;
+  onOpenMarkdownDialog?: () => void;
+  onRevealWorkspace?: () => void;
+  onOpenAgentConnect?: () => void;
 }
 
 export function WorkspaceNav({
@@ -30,12 +43,44 @@ export function WorkspaceNav({
   onNavigate,
   onImportMarkdown,
   onToggleTheme,
+  desktopPlatform,
+  workspaceDir,
+  recentWorkspaces = [],
+  onPickWorkspace,
+  onSwitchWorkspace,
+  onOpenMarkdownDialog,
+  onRevealWorkspace,
+  onOpenAgentConnect,
 }: WorkspaceNavProps) {
   const importRef = useRef<HTMLInputElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+
+  useEffect(() => {
+    if (!workspaceOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (workspaceRef.current && !workspaceRef.current.contains(e.target as Node)) {
+        setWorkspaceOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [workspaceOpen]);
+
+  const isDesktop = Boolean(desktopPlatform);
+  const safeAreaClass =
+    desktopPlatform === 'darwin'
+      ? 'pl-[78px] pr-4 sm:pr-6 acv-drag-region'
+      : desktopPlatform === 'win32'
+        ? 'pl-4 sm:pl-6 pr-[138px] acv-drag-region'
+        : isDesktop
+          ? 'px-4 sm:px-6 acv-drag-region'
+          : 'px-4 sm:px-6';
+  const workspaceLabel = workspaceDir ? getPathBasename(workspaceDir) : '工作区';
 
   return (
     <header
-      className="acv-chrome no-print sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 px-4 sm:px-6"
+      className={`acv-chrome no-print sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 ${safeAreaClass}`}
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       data-testid="workspace-nav"
     >
@@ -96,8 +141,115 @@ export function WorkspaceNav({
         </nav>
       </div>
 
-      {/* Right: Return to Editor + Import + Theme */}
+      {/* Right: Workspace Switcher (Desktop) + Agent (Desktop) + Return to Editor + Import + Theme */}
       <div className="flex items-center gap-2">
+        {isDesktop && (
+          <div ref={workspaceRef} className="relative hidden md:block">
+            <button
+              type="button"
+              className="acv-btn"
+              onClick={() => setWorkspaceOpen((v) => !v)}
+              title={workspaceDir ? `当前工作区：${workspaceDir}` : '切换工作区'}
+              data-testid="workspace-nav-folder-pill"
+            >
+              <FolderOpen size={14} className="text-[var(--text-secondary)]" />
+              <span className="max-w-[110px] truncate">{workspaceLabel}</span>
+              <ChevronDown size={12} className="text-[var(--text-secondary)]" />
+            </button>
+
+            {workspaceOpen && (
+              <div
+                className="acv-popover absolute top-full right-0 mt-2 w-68 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] p-1.5 shadow-xl"
+                style={{ transformOrigin: 'top right' }}
+              >
+                {workspaceDir && (
+                  <div className="border-b border-[var(--surface-border)] px-2.5 py-2">
+                    <div className="text-[10.5px] font-medium text-[var(--text-secondary)]">
+                      当前工作区
+                    </div>
+                    <div className="truncate font-mono text-[11.5px]" title={workspaceDir}>
+                      {workspaceDir}
+                    </div>
+                  </div>
+                )}
+                <div className="py-1">
+                  <button
+                    type="button"
+                    className="acv-menu-item"
+                    onClick={() => {
+                      setWorkspaceOpen(false);
+                      onPickWorkspace?.();
+                    }}
+                  >
+                    <FolderSync size={14} className="text-[var(--accent)]" />
+                    <span>切换工作区文件夹…</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="acv-menu-item"
+                    onClick={() => {
+                      setWorkspaceOpen(false);
+                      onOpenMarkdownDialog?.();
+                    }}
+                  >
+                    <FileCode2 size={14} />
+                    <span>打开本地 .md 文件…</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="acv-menu-item"
+                    onClick={() => {
+                      setWorkspaceOpen(false);
+                      onRevealWorkspace?.();
+                    }}
+                  >
+                    <FolderOpen size={14} />
+                    <span>{desktopPlatform === 'darwin' ? '在 Finder 中显示' : '在文件夹中显示'}</span>
+                  </button>
+                </div>
+                {recentWorkspaces.filter((dir) => dir !== workspaceDir).length > 0 && (
+                  <div className="border-t border-[var(--surface-border)] pt-1">
+                    <div className="px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-secondary)]">
+                      最近工作区
+                    </div>
+                    {recentWorkspaces
+                      .filter((dir) => dir !== workspaceDir)
+                      .slice(0, 5)
+                      .map((dir) => (
+                        <button
+                          key={dir}
+                          type="button"
+                          className="acv-menu-item"
+                          title={dir}
+                          onClick={() => {
+                            setWorkspaceOpen(false);
+                            onSwitchWorkspace?.(dir);
+                          }}
+                        >
+                          <FolderOpen size={13} className="shrink-0 text-[var(--text-secondary)]" />
+                          <span className="truncate">{getPathBasename(dir)}</span>
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {isDesktop && (
+          <button
+            type="button"
+            className="acv-btn"
+            onClick={onOpenAgentConnect}
+            title="接入 AI Agent (MCP + Skill)"
+            data-testid="workspace-nav-agent-connect"
+          >
+            <Plug size={14} className="text-[var(--accent)]" />
+            <span className="hidden lg:inline">接入 AI Agent</span>
+          </button>
+        )}
+
         <input
           ref={importRef}
           type="file"

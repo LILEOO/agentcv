@@ -37,15 +37,32 @@ import { IconPickerModal } from './components/IconPickerModal';
 import { TemplateGalleryPage } from './components/TemplateGalleryPage';
 import { MyResumesPage } from './components/MyResumesPage';
 import { PhotoModal } from './components/PhotoModal';
-import { AgentToast } from './components/AgentToast';
+import { AgentToast, type AgentToastNotice } from './components/AgentToast';
+import { AgentConnectModal } from './components/AgentConnectModal';
+import { DesktopUpdateBanner } from './components/DesktopUpdateBanner';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { MobileSheet } from './components/MobileSheet';
 import { parseHashRoute, routeToHash, type AppRoute } from './routing';
+import {
+  getDesktopBridge,
+  getPathBasename,
+  type DesktopMenuCommand,
+  type UpdateCheckState,
+} from './desktop-bridge';
 
 const SPLIT_STORAGE_KEY = 'agentcv:editor-split-pct';
 const DEFAULT_SPLIT_PCT = 42;
 const MIN_SPLIT_PCT = 24;
 const MAX_SPLIT_PCT = 62;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
 
 function triggerBlobDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -59,6 +76,13 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 }
 
 export function App() {
+  const desktop = useMemo(() => getDesktopBridge(), []);
+  const [workspaceDir, setWorkspaceDir] = useState<string>('');
+  const [recentWorkspaces, setRecentWorkspaces] = useState<string[]>([]);
+  const [agentConnectOpen, setAgentConnectOpen] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateCheckState | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+
   const [content, setContent] = useState<string>(AGENT_ENGINEER_STARTER);
   const [revision, setRevision] = useState<string>('');
   const [externalRevKey, setExternalRevKey] = useState<string>('init');
@@ -103,7 +127,7 @@ export function App() {
     open: false,
   });
 
-  const [agentNotice, setAgentNotice] = useState<{ summary: string; sectionId?: string } | null>(null);
+  const [agentNotice, setAgentNotice] = useState<AgentToastNotice | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [isFitting, setIsFitting] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<string | null>(null);
@@ -120,7 +144,65 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', colorTheme);
-  }, [colorTheme]);
+    if (desktop) {
+      void desktop.syncTitleBarTheme(colorTheme);
+    }
+  }, [colorTheme, desktop]);
+
+  // Desktop-only bootstrap: workspace info, updater stream, and .md drag-and-drop.
+  useEffect(() => {
+    if (!desktop) return;
+    let cancelled = false;
+
+    const loadWorkspaceInfo = () => {
+      void desktop
+        .getWorkspaceInfo()
+        .then((info) => {
+          if (cancelled) return;
+          setWorkspaceDir(info.workspaceDir);
+          setRecentWorkspaces(info.recentWorkspaces);
+        })
+        .catch(() => undefined);
+    };
+    loadWorkspaceInfo();
+
+    const unsubscribeUpdate = desktop.onUpdateState((next) => {
+      if (cancelled) return;
+      setUpdateState(next);
+      if (next.status === 'available' || next.status === 'downloaded') {
+        setUpdateDismissed(false);
+      }
+    });
+
+    void desktop.checkForUpdates().catch(() => undefined);
+
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) {
+        e.preventDefault();
+      }
+    };
+    const onDrop = (e: DragEvent) => {
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const mdFile = files.find((f) => f.name.toLowerCase().endsWith('.md'));
+      if (!mdFile) return;
+      e.preventDefault();
+      const filePath = desktop.getPathForFile(mdFile);
+      if (filePath) {
+        void desktop.openExternalMarkdownPath(filePath).then((res) => {
+          if (res.opened) loadWorkspaceInfo();
+        });
+      }
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+
+    return () => {
+      cancelled = true;
+      unsubscribeUpdate();
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [desktop]);
 
   // Sync Hash route with browser Back / Forward buttons
   useEffect(() => {
@@ -148,6 +230,7 @@ export function App() {
         setPhotoOpen(false);
         setHistoryOpen(false);
         setMobileSheetOpen(false);
+        setAgentConnectOpen(false);
         setIconPicker({ open: false });
       }
     };
@@ -159,11 +242,27 @@ export function App() {
 
   const parsedDoc = useMemo(() => parseResumeMarkdown(content), [content]);
 
-  const showNotice = useCallback((summary: string, sectionId?: string) => {
-    setAgentNotice({ summary, sectionId });
-    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => setAgentNotice(null), 6000);
-  }, []);
+  const showNotice = useCallback(
+    (
+      summary: string,
+      sectionIdOrOpts?:
+        | string
+        | {
+            sectionId?: string;
+            hideUndo?: boolean;
+            action?: { label: string; onClick: () => void };
+          },
+    ) => {
+      if (typeof sectionIdOrOpts === 'string' || sectionIdOrOpts === undefined) {
+        setAgentNotice({ summary, sectionId: sectionIdOrOpts });
+      } else {
+        setAgentNotice({ summary, ...sectionIdOrOpts });
+      }
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = window.setTimeout(() => setAgentNotice(null), 6000);
+    },
+    [],
+  );
 
   const refreshResumeList = useCallback(async () => {
     try {
@@ -565,6 +664,24 @@ export function App() {
         return;
       }
       if (format === 'md') {
+        if (desktop) {
+          const base64 = bytesToBase64(new TextEncoder().encode(contentRef.current));
+          const saved = await desktop.saveExportedFile({
+            defaultFileName: fileName,
+            format: 'md',
+            dataBase64: base64,
+          });
+          if (saved.saved && saved.filePath) {
+            showNotice(`已导出 ${getPathBasename(saved.filePath)}`, {
+              hideUndo: true,
+              action: {
+                label: desktop.platform === 'darwin' ? '在 Finder 中显示' : '在文件夹中显示',
+                onClick: () => void desktop.revealInFolder(saved.filePath),
+              },
+            });
+          }
+          return;
+        }
         triggerBlobDownload(new Blob([contentRef.current], { type: 'text/markdown;charset=utf-8' }), fileName);
         return;
       }
@@ -579,7 +696,26 @@ export function App() {
         const blob = await repo.exportBinary(format);
         if (blob) {
           const base = fileName.replace(/\.md$/i, '');
-          triggerBlobDownload(blob, `${base}.${format}`);
+          const defaultFileName = `${base}.${format}`;
+          if (desktop) {
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            const saved = await desktop.saveExportedFile({
+              defaultFileName,
+              format,
+              dataBase64: bytesToBase64(bytes),
+            });
+            if (saved.saved && saved.filePath) {
+              showNotice(`已导出 ${getPathBasename(saved.filePath)}`, {
+                hideUndo: true,
+                action: {
+                  label: desktop.platform === 'darwin' ? '在 Finder 中显示' : '在文件夹中显示',
+                  onClick: () => void desktop.revealInFolder(saved.filePath),
+                },
+              });
+            }
+          } else {
+            triggerBlobDownload(blob, defaultFileName);
+          }
         }
       } catch (err) {
         showNotice(err instanceof Error ? err.message : '导出失败');
@@ -587,7 +723,7 @@ export function App() {
         setExportingFormat(null);
       }
     },
-    [fileName, persistNow, showNotice],
+    [desktop, fileName, persistNow, showNotice],
   );
 
   const handleOpenHistory = useCallback(async () => {
@@ -649,6 +785,94 @@ export function App() {
 
   const resolveAssetUrl = useCallback((src: string) => repoRef.current.resolveAssetUrl(src), []);
 
+  const handlePickWorkspace = useCallback(async () => {
+    if (!desktop) return;
+    const res = await desktop.pickWorkspaceFolder();
+    if (res.switched && res.workspaceDir) {
+      setWorkspaceDir(res.workspaceDir);
+    }
+  }, [desktop]);
+
+  const handleSwitchWorkspace = useCallback(
+    async (dir: string) => {
+      if (!desktop) return;
+      const res = await desktop.switchWorkspace(dir);
+      if (res.switched && res.workspaceDir) {
+        setWorkspaceDir(res.workspaceDir);
+      }
+    },
+    [desktop],
+  );
+
+  const handleOpenMarkdownDialog = useCallback(async () => {
+    if (!desktop) return;
+    const res = await desktop.openMarkdownFileDialog();
+    if (res.opened) {
+      const info = await desktop.getWorkspaceInfo().catch(() => null);
+      if (info) {
+        setWorkspaceDir(info.workspaceDir);
+        setRecentWorkspaces(info.recentWorkspaces);
+      }
+    }
+  }, [desktop]);
+
+  const handleRevealWorkspace = useCallback(() => {
+    if (!desktop) return;
+    void desktop.revealInFolder(workspaceDir || undefined);
+  }, [desktop, workspaceDir]);
+
+  // Wire native desktop menu commands to live callbacks via ref so listeners stay single-bound.
+  const menuHandlerRef = useRef<(cmd: DesktopMenuCommand) => void>(() => {});
+  menuHandlerRef.current = (cmd: DesktopMenuCommand) => {
+    switch (cmd) {
+      case 'new-resume':
+        navigateTo('templates');
+        break;
+      case 'switch-workspace':
+        void handlePickWorkspace();
+        break;
+      case 'open-md':
+      case 'import-md':
+        void handleOpenMarkdownDialog();
+        break;
+      case 'export-pdf':
+        void handleExport('pdf');
+        break;
+      case 'export-png':
+        void handleExport('png');
+        break;
+      case 'toggle-editor-mode':
+        setEditorMode((prev) => (prev === 'visual' ? 'md' : 'visual'));
+        break;
+      case 'toggle-editor-collapsed':
+        setEditorCollapsed((v) => !v);
+        break;
+      case 'toggle-theme':
+        setColorTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+        break;
+      case 'zoom-in':
+        setZoom((z) => Math.min(1.25, Number((z + 0.1).toFixed(2))));
+        break;
+      case 'zoom-out':
+        setZoom((z) => Math.max(0.5, Number((z - 0.1).toFixed(2))));
+        break;
+      case 'zoom-reset':
+        setZoom(0.9);
+        break;
+      case 'fit-one-page':
+        void handleFitOnePage();
+        break;
+      case 'open-agent-connect':
+        setAgentConnectOpen(true);
+        break;
+    }
+  };
+
+  useEffect(() => {
+    if (!desktop) return;
+    return desktop.onMenuCommand((cmd) => menuHandlerRef.current(cmd));
+  }, [desktop]);
+
   if (activeRoute === 'resumes' || activeRoute === 'templates') {
     return (
       <div className="flex h-dvh flex-col overflow-hidden">
@@ -661,7 +885,24 @@ export function App() {
           onNavigate={navigateTo}
           onImportMarkdown={(f) => void handleImportMarkdown(f)}
           onToggleTheme={() => setColorTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          desktopPlatform={desktop?.platform}
+          workspaceDir={workspaceDir}
+          recentWorkspaces={recentWorkspaces}
+          onPickWorkspace={() => void handlePickWorkspace()}
+          onSwitchWorkspace={(dir) => void handleSwitchWorkspace(dir)}
+          onOpenMarkdownDialog={() => void handleOpenMarkdownDialog()}
+          onRevealWorkspace={handleRevealWorkspace}
+          onOpenAgentConnect={() => setAgentConnectOpen(true)}
         />
+
+        {desktop && (
+          <DesktopUpdateBanner
+            state={updateState}
+            dismissed={updateDismissed}
+            onAction={() => void desktop.installOrOpenUpdate()}
+            onDismiss={() => setUpdateDismissed(true)}
+          />
+        )}
 
         <AgentToast
           notice={agentNotice}
@@ -690,6 +931,14 @@ export function App() {
             icons={iconRegistry}
             onCreateFromTemplate={(tpl) => void handleCreateFromTemplate(tpl)}
             onReplaceCurrentWithTemplate={handleReplaceCurrentWithTemplate}
+          />
+        )}
+
+        {desktop && (
+          <AgentConnectModal
+            open={agentConnectOpen}
+            desktop={desktop}
+            onClose={() => setAgentConnectOpen(false)}
           />
         )}
       </div>
@@ -721,7 +970,24 @@ export function App() {
         onImportMarkdown={(f) => void handleImportMarkdown(f)}
         onExport={(fmt) => void handleExport(fmt)}
         exportingFormat={exportingFormat}
+        desktopPlatform={desktop?.platform}
+        workspaceDir={workspaceDir}
+        recentWorkspaces={recentWorkspaces}
+        onPickWorkspace={() => void handlePickWorkspace()}
+        onSwitchWorkspace={(dir) => void handleSwitchWorkspace(dir)}
+        onOpenMarkdownDialog={() => void handleOpenMarkdownDialog()}
+        onRevealWorkspace={handleRevealWorkspace}
+        onOpenAgentConnect={() => setAgentConnectOpen(true)}
       />
+
+      {desktop && (
+        <DesktopUpdateBanner
+          state={updateState}
+          dismissed={updateDismissed}
+          onAction={() => void desktop.installOrOpenUpdate()}
+          onDismiss={() => setUpdateDismissed(true)}
+        />
+      )}
 
       {/* Mobile & Tablet Segmented Control & Quick Tool Trigger (< 1024px) */}
       <div className="acv-chrome no-print flex items-center justify-between px-3 py-2 lg:hidden">
@@ -855,7 +1121,7 @@ export function App() {
         )}
 
         {/* Right Pane: Shared A4 Real-Time Preview */}
-        <div className={`min-h-0 flex-1 ${mobilePane === 'preview' ? 'flex' : 'hidden lg:flex'}`}>
+        <div className={`min-h-0 min-w-0 flex-1 ${mobilePane === 'preview' ? 'flex' : 'hidden lg:flex'}`}>
           <PreviewPane
             doc={parsedDoc}
             icons={iconRegistry}
@@ -916,6 +1182,14 @@ export function App() {
         onOpenPhoto={() => setPhotoOpen(true)}
         onFitOnePage={() => void handleFitOnePage()}
       />
+
+      {desktop && (
+        <AgentConnectModal
+          open={agentConnectOpen}
+          desktop={desktop}
+          onClose={() => setAgentConnectOpen(false)}
+        />
+      )}
     </div>
   );
 }

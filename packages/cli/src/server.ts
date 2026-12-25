@@ -1,15 +1,16 @@
 import http from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import {
   existsSync,
   readFileSync,
   realpathSync,
   statSync,
 } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import chokidar from 'chokidar';
 import { WebSocketServer, WebSocket } from 'ws';
-import { computeRevision } from '@agentcv/core';
+import { computeRevision, parseResumeMarkdown } from '@agentcv/core';
 import { AGENT_ENGINEER_STARTER } from '@agentcv/templates';
 import {
   RevisionConflictError,
@@ -37,6 +38,8 @@ export interface DevServerRuntimeOptions {
   staticWebDir?: string;
   exporter?: ExporterAdapterOverrides;
   fitResumeOnePage?: ExporterAdapter['fitResumeOnePage'];
+  internalToken?: string;
+  onActiveFileChange?: (filePath: string) => void | Promise<void>;
 }
 
 export interface DevServerOptions extends DevServerRuntimeOptions {
@@ -78,6 +81,7 @@ export interface DevServerHandle {
 }
 
 const MAX_JSON_BODY_BYTES = 16 * 1024 * 1024;
+const MAX_INTERNAL_JSON_BODY_BYTES = 64 * 1024 * 1024;
 const ICON_CATEGORIES = new Set(['tech-brand', 'contact-ui', 'custom']);
 const ASSET_MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -120,14 +124,17 @@ class HttpError extends Error {
   }
 }
 
-function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+function readJsonBody(
+  req: http.IncomingMessage,
+  maxBytes = MAX_JSON_BODY_BYTES,
+): Promise<unknown> {
   return new Promise((resolveBody, rejectBody) => {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
 
     req.on('data', (chunk: Buffer) => {
       totalBytes += chunk.length;
-      if (totalBytes > MAX_JSON_BODY_BYTES) {
+      if (totalBytes > maxBytes) {
         rejectBody(new HttpError(413, 'Request body is too large'));
         req.destroy();
         return;
@@ -148,6 +155,23 @@ function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
     });
     req.on('error', rejectBody);
   });
+}
+
+function verifyInternalToken(
+  req: http.IncomingMessage,
+  expectedToken: string,
+): boolean {
+  const rawHeader = req.headers['x-agentcv-internal-token'];
+  const provided = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  if (typeof provided !== 'string' || provided.length === 0) {
+    return false;
+  }
+  const expectedBuf = Buffer.from(expectedToken, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(expectedBuf, providedBuf);
 }
 
 function asRecord(value: unknown, label = 'Request body'): Record<string, unknown> {
@@ -440,6 +464,13 @@ export async function createDevServerRuntime(
   const activeFileListeners = new Set<
     (filePath: string) => void | Promise<void>
   >();
+  if (opts.onActiveFileChange) {
+    activeFileListeners.add(opts.onActiveFileChange);
+  }
+  const internalToken =
+    typeof opts.internalToken === 'string' && opts.internalToken.length > 0
+      ? opts.internalToken
+      : undefined;
 
   const publish = (event: DevServerBroadcast) => {
     for (const listener of [...listeners]) {
@@ -510,26 +541,177 @@ export async function createDevServerRuntime(
     return doc;
   };
 
+  const resolveIconsForBaseDir = async (
+    baseDir?: string,
+    fallbackWorkspace: WorkspaceService = workspace,
+  ) => {
+    if (baseDir && isAbsolute(baseDir) && existsSync(baseDir)) {
+      try {
+        return await new WorkspaceService(join(baseDir, 'resume.md')).loadIconRegistry();
+      } catch {
+        // Fall through to active workspace icons
+      }
+    }
+    return fallbackWorkspace.loadIconRegistry();
+  };
+
   const routeRequest = async (
     req: http.IncomingMessage,
     res: http.ServerResponse,
   ): Promise<void> => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const method = req.method ?? 'GET';
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    // Internal loopback routes are strictly gated by timing-safe X-AgentCV-Internal-Token
+    // and never send permissive CORS headers.
+    if (url.pathname.startsWith('/api/internal/')) {
+      if (!internalToken) {
+        throw new HttpError(404, 'Not found');
+      }
+      if (!verifyInternalToken(req, internalToken)) {
+        throw new HttpError(403, 'Forbidden');
+      }
+
+      if (method === 'GET' && url.pathname === '/api/internal/health') {
+        sendJson(
+          res,
+          200,
+          { ok: true, workspaceRoot, filePath: activePath },
+          { 'Cache-Control': 'no-store' },
+        );
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/internal/fit') {
+        const body = asRecord(await readJsonBody(req, MAX_INTERNAL_JSON_BODY_BYTES));
+        const requestWorkspace = workspace;
+        const requestPath = activePath;
+        const providedMarkdown = optionalString(body, 'rawMarkdown');
+        const targetPages = optionalPositiveNumber(body, 'targetPages');
+        const iconColorModeRaw = optionalString(body, 'iconColorMode');
+        if (
+          iconColorModeRaw !== undefined &&
+          iconColorModeRaw !== 'brand' &&
+          iconColorModeRaw !== 'monochrome'
+        ) {
+          throw new HttpError(400, 'iconColorMode must be brand or monochrome');
+        }
+        const iconColorMode: 'brand' | 'monochrome' | undefined = iconColorModeRaw;
+        const providedBaseDir = optionalString(body, 'baseDir');
+        const effectiveBaseDir =
+          providedBaseDir && isAbsolute(providedBaseDir)
+            ? providedBaseDir
+            : dirname(requestPath);
+        const rawMarkdown =
+          providedMarkdown ?? (await requestWorkspace.read()).content;
+        const icons = await resolveIconsForBaseDir(effectiveBaseDir, requestWorkspace);
+
+        const result = await exporter.fitResumeOnePage(rawMarkdown, {
+          icons,
+          baseDir: effectiveBaseDir,
+          ...(targetPages !== undefined ? { targetPages } : {}),
+          ...(iconColorMode ? { iconColorMode } : {}),
+        });
+        sendJson(res, 200, { ok: true, result }, { 'Cache-Control': 'no-store' });
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/internal/export') {
+        const body = asRecord(await readJsonBody(req, MAX_INTERNAL_JSON_BODY_BYTES));
+        const format = requiredString(body, 'format');
+        if (format !== 'pdf' && format !== 'png') {
+          throw new HttpError(400, 'format must be pdf or png');
+        }
+        const requestWorkspace = workspace;
+        const requestPath = activePath;
+        const providedMarkdown = optionalString(body, 'rawMarkdown');
+        const providedBaseDir = optionalString(body, 'baseDir');
+        const deviceScaleFactor = optionalPositiveNumber(body, 'deviceScaleFactor');
+        const iconColorModeRaw = optionalString(body, 'iconColorMode');
+        if (
+          iconColorModeRaw !== undefined &&
+          iconColorModeRaw !== 'brand' &&
+          iconColorModeRaw !== 'monochrome'
+        ) {
+          throw new HttpError(400, 'iconColorMode must be brand or monochrome');
+        }
+        const iconColorMode: 'brand' | 'monochrome' | undefined = iconColorModeRaw;
+        const effectiveBaseDir =
+          providedBaseDir && isAbsolute(providedBaseDir)
+            ? providedBaseDir
+            : dirname(requestPath);
+        const doc =
+          providedMarkdown !== undefined
+            ? parseResumeMarkdown(providedMarkdown)
+            : (await requestWorkspace.read()).parsed;
+        const icons = await resolveIconsForBaseDir(effectiveBaseDir, requestWorkspace);
+        const renderOptions = {
+          icons,
+          baseDir: effectiveBaseDir,
+          ...(iconColorMode ? { iconColorMode } : {}),
+        };
+
+        if (format === 'pdf') {
+          const pdf = await exporter.exportResumePdf(doc, renderOptions);
+          const buffer = Buffer.isBuffer(pdf.buffer)
+            ? pdf.buffer
+            : Buffer.from(pdf.buffer);
+          sendJson(
+            res,
+            200,
+            {
+              ok: true,
+              result: {
+                pageCount: pdf.pageCount,
+                byteLength: buffer.length,
+                bufferBase64: buffer.toString('base64'),
+              },
+            },
+            { 'Cache-Control': 'no-store' },
+          );
+          return;
+        }
+
+        const png = await exporter.exportResumePng(doc, {
+          ...renderOptions,
+          ...(deviceScaleFactor !== undefined ? { deviceScaleFactor } : {}),
+        });
+        const buffer = Buffer.isBuffer(png.buffer)
+          ? png.buffer
+          : Buffer.from(png.buffer);
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            result: {
+              width: png.width,
+              height: png.height,
+              bufferBase64: buffer.toString('base64'),
+            },
+          },
+          { 'Cache-Control': 'no-store' },
+        );
+        return;
+      }
+
+      throw new HttpError(404, 'Not found');
+    }
+
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader(
       'Access-Control-Allow-Methods',
       'GET, PUT, POST, DELETE, OPTIONS',
     );
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
       return;
     }
-
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const method = req.method ?? 'GET';
 
     if (method === 'GET' && url.pathname === '/api/health') {
       sendJson(res, 200, { ok: true, filePath: activePath });

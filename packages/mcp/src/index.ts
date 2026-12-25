@@ -13,6 +13,10 @@ export {
   type RuntimePointerLike,
 } from './tools.js';
 export {
+  createDesktopAwareExporter,
+  type DesktopAwareExporterOptions,
+} from './desktop-exporter-bridge.js';
+export {
   createAgentCvMcpServer,
   runMcpStdioServer,
   startAgentCvMcpServer,

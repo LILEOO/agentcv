@@ -89,6 +89,7 @@ export class DesktopServerHost {
 
   private activeHandle: DevServerHandle | null = null;
   private activeStatus: DesktopServerStatus | null = null;
+  private activeGeneration = 0;
   private transitionQueue: Promise<void> = Promise.resolve();
 
   constructor(options: DesktopServerHostOptions) {
@@ -111,6 +112,7 @@ export class DesktopServerHost {
   }
 
   private async stopActiveHandle(): Promise<void> {
+    this.activeGeneration += 1;
     const handle = this.activeHandle;
     this.activeHandle = null;
     this.activeStatus = null;
@@ -150,19 +152,60 @@ export class DesktopServerHost {
       activeFileName,
     );
     const resolvedFileName = basename(activeFilePath);
+    const generation = this.activeGeneration + 1;
+    this.activeGeneration = generation;
+    const internalToken = generateInternalToken();
 
     const handle = await startDevServer({
       filePath: activeFilePath,
       staticWebDir: this.staticWebDir,
       exporter: this.exporter,
+      internalToken,
       port: 0,
       host: '127.0.0.1',
+      onActiveFileChange: (nextPath) => {
+        if (this.activeGeneration !== generation) return;
+        const resolvedNextPath = resolve(nextPath);
+        const nextFileName = basename(resolvedNextPath);
+        if (this.activeStatus) {
+          this.activeStatus = {
+            ...this.activeStatus,
+            activeFileName: nextFileName,
+            activeFilePath: resolvedNextPath,
+          };
+        }
+        try {
+          this.runtimeRegistry.updateWorkspace(resolvedDir, resolvedNextPath);
+        } catch {
+          // Keep workspace switch responsive even if runtime pointer write fails transiently
+        }
+        try {
+          const saved = this.stateStore.setWorkspace(resolvedDir, nextFileName);
+          if (this.activeStatus) {
+            this.activeStatus = {
+              ...this.activeStatus,
+              recentWorkspaces: saved.recentWorkspaces,
+            };
+          }
+        } catch {
+          // Ignore non-fatal state write error on active resume switch
+        }
+        try {
+          writeActiveWorkspacePointer({
+            workspaceDir: resolvedDir,
+            activeFilePath: resolvedNextPath,
+            updatedBy: 'desktop',
+            homeDir: this.homeDir,
+          });
+        } catch {
+          // Ignore non-fatal pointer write error on active resume switch
+        }
+      },
     });
 
     let savedState;
     let runtimeWritten = false;
     try {
-      const internalToken = generateInternalToken();
       this.runtimeRegistry.write({
         pid: process.pid,
         port: handle.port,
@@ -220,6 +263,7 @@ export class DesktopServerHost {
 
   async close(): Promise<void> {
     await this.runSerialized(async () => {
+      this.activeGeneration += 1;
       const handle = this.activeHandle;
       this.activeHandle = null;
       this.activeStatus = null;

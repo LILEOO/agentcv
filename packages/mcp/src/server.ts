@@ -5,6 +5,7 @@ import {
   WorkspaceService,
   type ExporterAdapter,
 } from '@agentcv/cli';
+import { createDesktopAwareExporter } from './desktop-exporter-bridge.js';
 import {
   createMcpToolHandlers,
   createPathResolver,
@@ -330,7 +331,15 @@ export function createAgentCvMcpServer(
 export async function startMcpStdioServer(
   options: McpServerOptions = {},
 ): Promise<{ server: McpServer; transport: StdioServerTransport }> {
-  const server = createAgentCvMcpServer(options);
+  const exporter =
+    options.exporter ??
+    createDesktopAwareExporter({
+      homeDir: options.homeDir,
+    });
+  const server = createAgentCvMcpServer({
+    ...options,
+    exporter,
+  });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   return { server, transport };

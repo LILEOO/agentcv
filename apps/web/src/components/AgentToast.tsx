@@ -2,8 +2,18 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { ConflictState } from '../repositories/types';
 
+export interface AgentToastNotice {
+  summary: string;
+  sectionId?: string;
+  hideUndo?: boolean;
+  action?: {
+    label: string;
+    onClick: () => void;
+  };
+}
+
 export interface AgentToastProps {
-  notice: { summary: string; sectionId?: string } | null;
+  notice: AgentToastNotice | null;
   onUndo: () => void;
   onDismissNotice: () => void;
   conflict: ConflictState | null;
@@ -34,15 +44,27 @@ export function AgentToast({
           >
             <Sparkles size={14} className="shrink-0 text-[var(--accent)]" />
             <span>{notice.summary}</span>
-            <button
-              type="button"
-              onClick={onUndo}
-              data-testid="agent-toast-undo"
-              className="inline-flex items-center gap-1 rounded-full bg-black/8 px-2.5 py-0.5 text-[11.5px] font-medium transition-transform hover:bg-black/14 active:scale-95 dark:bg-white/15 dark:hover:bg-white/22"
-            >
-              <RotateCcw size={11} />
-              <span>撤销</span>
-            </button>
+            {notice.action && (
+              <button
+                type="button"
+                onClick={notice.action.onClick}
+                data-testid="agent-toast-action"
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/14 px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)] transition-transform hover:bg-[var(--accent)]/22 active:scale-95"
+              >
+                {notice.action.label}
+              </button>
+            )}
+            {!notice.hideUndo && (
+              <button
+                type="button"
+                onClick={onUndo}
+                data-testid="agent-toast-undo"
+                className="inline-flex items-center gap-1 rounded-full bg-black/8 px-2.5 py-0.5 text-[11.5px] font-medium transition-transform hover:bg-black/14 active:scale-95 dark:bg-white/15 dark:hover:bg-white/22"
+              >
+                <RotateCcw size={11} />
+                <span>撤销</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onDismissNotice}
