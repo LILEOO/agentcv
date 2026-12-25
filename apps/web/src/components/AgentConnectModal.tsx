@@ -117,7 +117,7 @@ export function AgentConnectModal({
       }}
       data-testid="agent-connect-modal"
     >
-      <div className="acv-modal flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] shadow-2xl">
+      <div className="acv-modal flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--surface-border)] bg-[var(--surface-editor)] shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-[var(--surface-border)] px-6 py-4">
           <div className="flex items-center gap-3">

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import {
   getActiveWorkspacePointerPath,
   isProcessAlive,
+  isTopLevelMarkdownInDir,
   readActiveWorkspacePointer,
   readDesktopRuntime,
   writeActiveWorkspacePointer,
@@ -236,5 +237,50 @@ describe('workspace-pointer', () => {
     writeFileSync(runtimePath, JSON.stringify(info), 'utf8');
     expect(readDesktopRuntime(homeDir)).toBeNull();
     expect(killSpy).toHaveBeenCalledWith(process.pid, 0);
+  });
+
+  it('compares workspace paths case-insensitively on win32 and case-sensitively on POSIX', () => {
+    expect(
+      isTopLevelMarkdownInDir(
+        'C:\\Users\\Alice\\Resumes',
+        'c:\\users\\alice\\resumes\\resume.md',
+        'win32',
+      ),
+    ).toBe(true);
+    expect(
+      isTopLevelMarkdownInDir(
+        'C:\\Users\\Alice\\Resumes',
+        'c:/USERS/alice/RESUMES/cv.MD',
+        'win32',
+      ),
+    ).toBe(true);
+    expect(
+      isTopLevelMarkdownInDir(
+        'C:\\Users\\Alice\\Resumes',
+        'c:\\users\\alice\\resumes\\nested\\resume.md',
+        'win32',
+      ),
+    ).toBe(false);
+    expect(
+      isTopLevelMarkdownInDir(
+        'C:\\Users\\Alice\\Resumes',
+        'c:\\users\\alice\\other\\resume.md',
+        'win32',
+      ),
+    ).toBe(false);
+    expect(
+      isTopLevelMarkdownInDir(
+        '/Users/Alice/Resumes',
+        '/Users/alice/Resumes/resume.md',
+        'darwin',
+      ),
+    ).toBe(false);
+    expect(
+      isTopLevelMarkdownInDir(
+        '/Users/Alice/Resumes',
+        '/Users/Alice/Resumes/resume.md',
+        'linux',
+      ),
+    ).toBe(true);
   });
 });

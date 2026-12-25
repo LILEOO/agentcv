@@ -141,6 +141,19 @@ export function App() {
   const saveTimerRef = useRef<number | null>(null);
   const pendingSaveSummaryRef = useRef<string | undefined>(undefined);
   const noticeTimerRef = useRef<number | null>(null);
+  const showNoticeRef = useRef<
+    | ((
+        summary: string,
+        sectionIdOrOpts?:
+          | string
+          | {
+              sectionId?: string;
+              hideUndo?: boolean;
+              action?: { label: string; onClick: () => void };
+            },
+      ) => void)
+    | null
+  >(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', colorTheme);
@@ -188,9 +201,17 @@ export function App() {
       e.preventDefault();
       const filePath = desktop.getPathForFile(mdFile);
       if (filePath) {
-        void desktop.openExternalMarkdownPath(filePath).then((res) => {
-          if (res.opened) loadWorkspaceInfo();
-        });
+        void desktop
+          .openExternalMarkdownPath(filePath)
+          .then((res) => {
+            if (res.opened) loadWorkspaceInfo();
+          })
+          .catch((err) => {
+            showNoticeRef.current?.(
+              err instanceof Error ? err.message : '打开拖拽文件失败',
+              { hideUndo: true },
+            );
+          });
       }
     };
     window.addEventListener('dragover', onDragOver);
@@ -263,6 +284,7 @@ export function App() {
     },
     [],
   );
+  showNoticeRef.current = showNotice;
 
   const refreshResumeList = useCallback(async () => {
     try {
@@ -307,18 +329,24 @@ export function App() {
     [persistNow],
   );
 
-  const flushPendingSave = useCallback(() => {
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-      void persistNow(contentRef.current, pendingSaveSummaryRef.current ?? '切页自动保存');
-    }
-  }, [persistNow]);
+  const flushPendingSave = useCallback(
+    async (summary?: string): Promise<void> => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        const resolvedSummary =
+          summary ?? pendingSaveSummaryRef.current ?? '切页自动保存';
+        pendingSaveSummaryRef.current = undefined;
+        await persistNow(contentRef.current, resolvedSummary);
+      }
+    },
+    [persistNow],
+  );
 
   const navigateTo = useCallback(
     (route: AppRoute) => {
       if (route !== 'editor') {
-        flushPendingSave();
+        void flushPendingSave();
         setStyleOpen(false);
         setPhotoOpen(false);
         setHistoryOpen(false);
@@ -665,19 +693,25 @@ export function App() {
       }
       if (format === 'md') {
         if (desktop) {
-          const base64 = bytesToBase64(new TextEncoder().encode(contentRef.current));
-          const saved = await desktop.saveExportedFile({
-            defaultFileName: fileName,
-            format: 'md',
-            dataBase64: base64,
-          });
-          if (saved.saved && saved.filePath) {
-            showNotice(`已导出 ${getPathBasename(saved.filePath)}`, {
+          try {
+            const base64 = bytesToBase64(new TextEncoder().encode(contentRef.current));
+            const saved = await desktop.saveExportedFile({
+              defaultFileName: fileName,
+              format: 'md',
+              dataBase64: base64,
+            });
+            if (saved.saved && saved.filePath) {
+              showNotice(`已导出 ${getPathBasename(saved.filePath)}`, {
+                hideUndo: true,
+                action: {
+                  label: desktop.platform === 'darwin' ? '在 Finder 中显示' : '在文件夹中显示',
+                  onClick: () => void desktop.revealInFolder(saved.filePath),
+                },
+              });
+            }
+          } catch (err) {
+            showNotice(err instanceof Error ? err.message : '导出失败', {
               hideUndo: true,
-              action: {
-                label: desktop.platform === 'darwin' ? '在 Finder 中显示' : '在文件夹中显示',
-                onClick: () => void desktop.revealInFolder(saved.filePath),
-              },
             });
           }
           return;
@@ -787,25 +821,28 @@ export function App() {
 
   const handlePickWorkspace = useCallback(async () => {
     if (!desktop) return;
+    await flushPendingSave('切换工作区前自动保存');
     const res = await desktop.pickWorkspaceFolder();
     if (res.switched && res.workspaceDir) {
       setWorkspaceDir(res.workspaceDir);
     }
-  }, [desktop]);
+  }, [desktop, flushPendingSave]);
 
   const handleSwitchWorkspace = useCallback(
     async (dir: string) => {
       if (!desktop) return;
+      await flushPendingSave('切换工作区前自动保存');
       const res = await desktop.switchWorkspace(dir);
       if (res.switched && res.workspaceDir) {
         setWorkspaceDir(res.workspaceDir);
       }
     },
-    [desktop],
+    [desktop, flushPendingSave],
   );
 
   const handleOpenMarkdownDialog = useCallback(async () => {
     if (!desktop) return;
+    await flushPendingSave('切换工作区前自动保存');
     const res = await desktop.openMarkdownFileDialog();
     if (res.opened) {
       const info = await desktop.getWorkspaceInfo().catch(() => null);
@@ -814,7 +851,7 @@ export function App() {
         setRecentWorkspaces(info.recentWorkspaces);
       }
     }
-  }, [desktop]);
+  }, [desktop, flushPendingSave]);
 
   const handleRevealWorkspace = useCallback(() => {
     if (!desktop) return;

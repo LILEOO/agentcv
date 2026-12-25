@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve, win32 } from 'node:path';
 
 export interface ActiveWorkspacePointer {
   schemaVersion: 1;
@@ -79,27 +79,42 @@ export function writeFileAtomic(
 export function isTopLevelMarkdownInDir(
   workspaceDir: string,
   activeFilePath: string,
+  platform: NodeJS.Platform = process.platform,
 ): boolean {
-  if (!isAbsolute(workspaceDir) || !isAbsolute(activeFilePath)) {
+  const pathImpl = platform === 'win32' ? win32 : posix;
+  if (
+    !pathImpl.isAbsolute(workspaceDir) ||
+    !pathImpl.isAbsolute(activeFilePath)
+  ) {
     return false;
   }
   if (!activeFilePath.toLowerCase().endsWith('.md')) {
     return false;
   }
-  return resolve(dirname(activeFilePath)) === resolve(workspaceDir);
+  const fileDir = pathImpl.resolve(pathImpl.dirname(activeFilePath));
+  const rootDir = pathImpl.resolve(workspaceDir);
+  if (platform === 'win32') {
+    return fileDir.toLowerCase() === rootDir.toLowerCase();
+  }
+  return fileDir === rootDir;
 }
 
 function assertValidPointerPaths(
   workspaceDir: string,
   activeFilePath: string,
+  platform: NodeJS.Platform = process.platform,
 ): void {
-  if (!isAbsolute(workspaceDir) || !isAbsolute(activeFilePath)) {
+  const pathImpl = platform === 'win32' ? win32 : posix;
+  if (
+    !pathImpl.isAbsolute(workspaceDir) ||
+    !pathImpl.isAbsolute(activeFilePath)
+  ) {
     throw new Error('workspaceDir and activeFilePath must be absolute paths');
   }
   if (!activeFilePath.toLowerCase().endsWith('.md')) {
     throw new Error('activeFilePath must end with .md');
   }
-  if (resolve(dirname(activeFilePath)) !== resolve(workspaceDir)) {
+  if (!isTopLevelMarkdownInDir(workspaceDir, activeFilePath, platform)) {
     throw new Error(
       'activeFilePath must be a top-level .md file inside workspaceDir',
     );

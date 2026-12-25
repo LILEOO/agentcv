@@ -45,6 +45,7 @@ describe('desktop updater', () => {
     expect(compareSemver('0.1.0', '0.2.0')).toBeLessThan(0);
     expect(compareSemver('1.0.0', '1.0.0-beta.1')).toBeGreaterThan(0);
     expect(compareSemver('1.0.0-beta.2', '1.0.0-beta.1')).toBeGreaterThan(0);
+    expect(compareSemver('1.0.0-alpha-1', '1.0.0-alpha-2')).toBeLessThan(0);
   });
 
   it('selects download-link mode for unsigned macOS and Windows Portable, and auto-install for signed macOS and Windows NSIS', () => {

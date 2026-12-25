@@ -31,7 +31,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - name: Resolve release metadata
@@ -96,7 +96,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - name: Install dependencies
@@ -182,7 +182,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - name: Install dependencies
@@ -258,8 +258,8 @@ jobs:
           ## AgentCV v${RELEASE_VERSION}
 
           ### 下载安装
-          - **macOS (Apple Silicon)**：\`AgentCV-${RELEASE_VERSION}-arm64.dmg\`（或 \`.zip\`）
-          - **macOS (Intel)**：\`AgentCV-${RELEASE_VERSION}-x64.dmg\`（或 \`.zip\`）
+          - **macOS (Apple Silicon)**：\`AgentCV-${RELEASE_VERSION}-arm64.dmg\`（或 \`AgentCV-${RELEASE_VERSION}-arm64-mac.zip\`）
+          - **macOS (Intel)**：\`AgentCV-${RELEASE_VERSION}-x64.dmg\`（或 \`AgentCV-${RELEASE_VERSION}-x64-mac.zip\`）
           - **Windows (x64 安装版)**：\`AgentCV-Setup-${RELEASE_VERSION}-x64.exe\`
           - **Windows (x64 绿色便携版)**：\`AgentCV-Portable-${RELEASE_VERSION}-x64.exe\`
 
@@ -307,7 +307,7 @@ jobs:
 
   publish-npm:
     runs-on: ubuntu-latest
-    needs: [verify]
+    needs: [verify, build-mac, build-win]
     if: github.ref_type == 'tag' && needs.verify.outputs.has_npm_token == 'true'
     steps:
       - name: Checkout
@@ -321,7 +321,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
           registry-url: 'https://registry.npmjs.org'
 

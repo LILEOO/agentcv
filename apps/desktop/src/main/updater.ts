@@ -67,7 +67,10 @@ interface ParsedSemver {
 
 function parseSemver(raw: string): ParsedSemver | null {
   const cleaned = raw.trim().replace(/^v/i, '').split('+')[0] ?? '';
-  const [core, prereleaseRaw] = cleaned.split('-', 2);
+  const dashIndex = cleaned.indexOf('-');
+  const core = dashIndex >= 0 ? cleaned.slice(0, dashIndex) : cleaned;
+  const prereleaseRaw =
+    dashIndex >= 0 ? cleaned.slice(dashIndex + 1) : undefined;
   const parts = (core ?? '').split('.');
   if (parts.length < 3) return null;
   const major = Number(parts[0]);

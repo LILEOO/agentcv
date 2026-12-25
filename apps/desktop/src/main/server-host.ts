@@ -231,7 +231,11 @@ export class DesktopServerHost {
       });
     } catch (error) {
       if (runtimeWritten) {
-        this.runtimeRegistry.clear();
+        try {
+          this.runtimeRegistry.clear();
+        } catch {
+          // Ensure handle.close() always runs even if clearing runtime.json throws
+        }
       }
       await handle.close().catch(() => undefined);
       throw error;

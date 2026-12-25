@@ -5,6 +5,7 @@ import {
   BrowserWindow,
   Menu,
   app,
+  dialog,
   nativeTheme,
   screen,
   shell,
@@ -194,6 +195,28 @@ function bootstrapDesktopApp(): void {
   let isQuitting = false;
   let shutdownComplete = false;
   let pendingOpenFilePath: string | null = extractMarkdownArgFromArgv(process.argv);
+  let pendingWorkspaceFallbackDir: string | null = null;
+
+  const showWorkspaceFallbackNoticeIfNeeded = (win: BrowserWindow) => {
+    if (!pendingWorkspaceFallbackDir) return;
+    const fallbackDir = pendingWorkspaceFallbackDir;
+    pendingWorkspaceFallbackDir = null;
+    if (process.env.AGENTCV_E2E === '1') {
+      process.stderr.write(
+        `[agentcv-desktop] Previous workspace directory unavailable; switched to default: ${fallbackDir}\n`,
+      );
+      return;
+    }
+    void dialog.showMessageBox(win, {
+      type: 'info',
+      title: '已切换至默认简历目录',
+      message: '上次使用的简历目录不可访问',
+      detail: `已自动切换至默认目录：${fallbackDir}\n可通过顶部工作区菜单重新选择目录。`,
+      buttons: ['知道了'],
+      defaultId: 0,
+      noLink: true,
+    });
+  };
 
   const flushPendingOpenFile = () => {
     if (!pendingOpenFilePath || !serverHost || !mainWindow) return;
@@ -217,6 +240,11 @@ function bootstrapDesktopApp(): void {
       () => new URL(serverHost!.getStatus().serverUrl).origin,
     );
     mainWindow = win;
+    win.once('show', () => {
+      if (!win.isDestroyed()) {
+        showWorkspaceFallbackNoticeIfNeeded(win);
+      }
+    });
     win.webContents.once('did-finish-load', () => {
       flushPendingOpenFile();
     });
@@ -317,6 +345,9 @@ function bootstrapDesktopApp(): void {
       });
 
       const loaded = stateStore.load();
+      if (loaded.workspaceFallback) {
+        pendingWorkspaceFallbackDir = loaded.state.workspaceDir;
+      }
       await serverHost.start(
         loaded.state.workspaceDir,
         loaded.state.activeFileName,

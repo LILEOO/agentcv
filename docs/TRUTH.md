@@ -38,7 +38,7 @@ flowchart LR
 | 图标注册、别名检索、SVG XSS 清洗 | `packages/icons` | 允许：templates / web / cli / mcp；禁止：未清洗 SVG 直接注入 DOM | 同构 TS API |
 | A4 HTML/CSS 共享渲染骨架 | `packages/templates` | 允许：web 预览、exporter PDF、desktop 导出；禁止：预览与导出各写一套 DOM/CSS | `renderResumeHtml()` |
 | 磁盘原子落盘、409 冲突保护、快照与 journal | `packages/cli` (`WorkspaceService`) | 允许：cli / mcp / local HTTP API / desktop；禁止：绕过锁和版本校验直写 | 文件锁 + 原子 rename |
-| 共享活跃工作区指针（`~/.agentcv/active-workspace.json`） | `packages/cli` (`workspace-pointer`) | `apps/desktop` 切目录/简历与 `setup-mcp --workspace` 经此模块原子写入；`packages/mcp` 按次只读 | 原子 rename JSON |
+| 共享活跃工作区指针（`~/.agentcv/active-workspace.json`） | `packages/cli` (`workspace-pointer`) | `apps/desktop` 切目录/简历经此模块原子写入；`setup-mcp --workspace` 通过宿主 `AGENTCV_FILE` 固定目标工作区以免劫持运行中的桌面端；`packages/mcp` 按次只读 | 原子 rename JSON |
 | 外部 AI 宿主配置与启动器（`setup-mcp` / `~/.agentcv/run-mcp.mjs` / `install-state.json`） | `packages/cli` (`setup-mcp`) | CLI 命令与 `apps/desktop` IPC/启动自愈共用同一实现；禁止桌面端与 CLI 双套配置合并 | `setupMcpHost()` / `syncInstalledMcpHosts()` |
 | 桌面端壳、窗口状态（`desktop-state.json`）与运行时发现（`~/.agentcv/runtime.json`） | `apps/desktop` (`StateStore` / `RuntimeRegistry` / `ElectronExporterAdapter`) | 启动写 `runtime.json`（`0600`）、退出删除；`packages/mcp` 仅校验 `pid` 与 token 后委托导出或离线 `--export-worker` | `ExporterAdapter` + loopback token |
 | 自包含 npm 单包组装（`agentcv`） | `packages/agentcv` | 仅聚合 `packages/*` + `apps/web/dist` + `skills/*`；禁止在包内编写业务逻辑 | `esbuild` 单文件产物 |

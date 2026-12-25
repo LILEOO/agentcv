@@ -185,4 +185,45 @@ describe('DesktopServerHost', () => {
     expect(() => host.getStatus()).toThrow(/has not been started/i);
     await expect(fetch(`${initial.serverUrl}/api/health`)).rejects.toThrow();
   });
+
+  it('still closes DevServerHandle when runtimeRegistry.clear throws during rollback', async () => {
+    const homeDir = makeTempDir('agentcv-host-clear-fail-');
+    const workspaceDir = join(homeDir, 'workspace');
+    const staticWebDir = join(homeDir, 'web-dist');
+    mkdirSync(workspaceDir, { recursive: true });
+    mkdirSync(staticWebDir, { recursive: true });
+    writeFileSync(join(workspaceDir, 'resume.md'), '# Hello\n', 'utf8');
+    writeFileSync(join(staticWebDir, 'index.html'), '<html></html>', 'utf8');
+
+    const stateStore = new StateStore({
+      stateFilePath: join(homeDir, 'userData', 'desktop-state.json'),
+      homeDir,
+    });
+    const runtimeRegistry = new RuntimeRegistry({ homeDir });
+    let capturedPort = 0;
+    vi.spyOn(runtimeRegistry, 'write').mockImplementation((info) => {
+      capturedPort = info.port;
+      return info;
+    });
+    vi.spyOn(runtimeRegistry, 'clear').mockImplementation(() => {
+      throw new Error('clear failed');
+    });
+    vi.spyOn(stateStore, 'setWorkspace').mockImplementation(() => {
+      throw new Error('state write failed');
+    });
+
+    const host = new DesktopServerHost({
+      staticWebDir,
+      stateStore,
+      runtimeRegistry,
+      appVersion: '0.1.0',
+      electronExecPath: process.execPath,
+      homeDir,
+      exporter: noopExporter,
+    });
+
+    await expect(host.start(workspaceDir)).rejects.toThrow('state write failed');
+    expect(capturedPort).toBeGreaterThan(0);
+    await expect(fetch(`http://127.0.0.1:${capturedPort}/api/health`)).rejects.toThrow();
+  });
 });
