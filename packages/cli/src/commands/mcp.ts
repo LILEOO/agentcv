@@ -28,6 +28,7 @@ async function loadMcpModule(context: CommandContext): Promise<McpModule> {
     return (await import(primarySpecifier)) as McpModule;
   } catch (primaryError) {
     const fallbackSpecifiers = [
+      new URL('./mcp.mjs', import.meta.url).href,
       new URL('../../../mcp/dist/index.js', import.meta.url).href,
       pathToFileURL(
         resolve(context.cwd, 'packages/mcp/dist/index.js'),
