@@ -54,72 +54,90 @@
 
 ## 快速开始
 
-### 环境要求
-- **Node.js** `>= 20`
-- **pnpm** `>= 9`
+三种零克隆入口，按使用习惯任选其一：
 
-### 安装与启动
+### 1. 下载桌面版（推荐 · 零 Node / 零 Chrome 依赖）
+
+前往 [GitHub Releases](https://github.com/LILEOO/agentcv/releases/latest) 下载对应平台安装包：
+
+- **macOS**：`AgentCV-<version>-arm64.dmg`（Apple Silicon）或 `AgentCV-<version>-x64.dmg`（Intel）
+- **Windows**：`AgentCV-Setup-<version>-x64.exe`（安装向导）或 `AgentCV-Portable-<version>-x64.exe`（绿色便携版）
+
+桌面端内置 Chromium 与 MCP 服务，默认工作区位于 `~/Documents/AgentCV/`（Windows 为 `%USERPROFILE%\Documents\AgentCV\`），开箱即可编辑、智能一页并导出真矢量 PDF。
+
+> **免签名首次打开指引**：macOS 首次请右键点击 `AgentCV.app → 打开`，若仍提示无法验证或已损坏，执行 `xattr -cr /Applications/AgentCV.app`。Windows 若弹出 SmartScreen，点击「更多信息 → 仍要运行」。
+
+### 2. 一行命令立即体验（`npx agentcv`）
+
+需要本机已安装 Node.js `>= 20`：
 
 ```bash
-git clone https://github.com/LILEOO/agentcv.git
-cd agentcv
+# 自动初始化 ~/Documents/AgentCV/resume.md 并打开本地工作台（当前目录已有 resume.md 时直接打开）
+npx agentcv
 
-# 安装依赖并构建全部子包与前端产物
-pnpm install
-pnpm build
-
-# 1. 初始化一份简历（支持 10 套岗位模板 ID，如 agent-dev / backend-java-go / cs-grad-interview）
-node packages/cli/dist/bin.js init resumes/my-resume.md --template agent-dev
-
-# 2. 启动本地实时协同工作台（默认 http://127.0.0.1:4390）
-node packages/cli/dist/bin.js dev resumes/my-resume.md --port 4390
+# 一键将 AgentCV MCP + 内置 Skill 接入 Claude Code / Cursor / Codex / Antigravity
+npx agentcv setup-mcp
 ```
+
+> 若希望 MCP 离线毫秒级冷启动，推荐全局安装：`npm i -g agentcv`（或直接使用桌面版内置一键接入）。
+
+### 3. 0 秒在线试玩（GitHub Pages）
+
+打开 [https://lileoo.github.io/agentcv/](https://lileoo.github.io/agentcv/) 直接在浏览器体验（纯前端 IndexedDB 多简历存储 + 浏览器原生矢量打印，数据保留在本机浏览器）。
 
 ### 常用 CLI 命令
 
 ```bash
-# 查看所有内置岗位模板与视觉风格
-node packages/cli/dist/bin.js templates list
+# 打开指定简历文件（可加 --no-open 禁用自动打开浏览器）
+npx agentcv ./my-resume.md --port 4390
+
+# 基于 10 套岗位模板初始化新简历（如 agent-dev / backend-java-go / cs-grad-interview）
+npx agentcv init ./my-resume.md --template agent-dev
 
 # 检索内置 + 自定义矢量图标（支持中英文别名）
-node packages/cli/dist/bin.js icons search 字节
-node packages/cli/dist/bin.js icons search 美团
+npx agentcv icons search 字节
+npx agentcv icons search 美团
 
 # 添加个人自定义 SVG / PNG 图标到本地 .agentcv/icons/
-node packages/cli/dist/bin.js icons add ./custom-logo.svg --slug mylogo --name 我的图标 --aliases 校徽,公司
+npx agentcv icons add ./custom-logo.svg --slug mylogo --name 我的图标 --aliases 校徽,公司
 
 # 一键四阶「智能一页」排版收敛并写回 Frontmatter
-node packages/cli/dist/bin.js fit resumes/my-resume.md
+npx agentcv fit ./my-resume.md
 
 # 导出真矢量 PDF 或高 DPI PNG
-node packages/cli/dist/bin.js export resumes/my-resume.md --format pdf --out my-resume.pdf
-node packages/cli/dist/bin.js export resumes/my-resume.md --format png --out my-resume.png
+npx agentcv export ./my-resume.md --format pdf --out my-resume.pdf
+npx agentcv export ./my-resume.md --format png --out my-resume.png
 ```
 
 ---
 
 ## 接入 AI Agent（MCP + Skill）
 
-### 1. 配置 MCP Server
+### 1. 一键自动配置（推荐）
 
-在 **Claude Code / Codex / Cursor / Antigravity** 等支持 MCP 的客户端中加入配置：
+- **桌面端**：打开应用顶栏「接入 AI Agent」弹窗，点击对应宿主一键写入配置并同步内置 Skill（无系统 Node.js 时自动使用桌面端内置运行时）。
+- **命令行**：执行 `npx agentcv setup-mcp`（支持 `--host claude|cursor|codex|agy|all`、`--workspace <dir>`、`--install-skills|--no-skills`、`--dry-run`）。
+
+### 2. 手动配置 MCP Server（可选）
+
+也可在 **Claude Code / Codex / Cursor / Antigravity** 等客户端中手动加入：
 
 ```json
 {
   "mcpServers": {
     "agentcv": {
-      "command": "node",
-      "args": ["/absolute/path/to/agentcv/packages/mcp/dist/bin.js", "/absolute/path/to/resumes/my-resume.md"]
+      "command": "npx",
+      "args": ["-y", "--package=agentcv", "agentcv-mcp", "/absolute/path/to/resumes/my-resume.md"]
     }
   }
 }
 ```
 
-### 2. 挂载内置 Agent Skill
+### 3. 内置 Agent Skill
 
-将 [skills/agentcv/SKILL.md](skills/agentcv/SKILL.md) 复制或链接到你的 Agent Skill 目录，规范 Agent 遵循「先读后改、严禁编造经历、先查图标再插入、按章节局部 `patch_section`、`fit_one_page` 收敛、导出校验」的完整闭环。
+[skills/agentcv/SKILL.md](skills/agentcv/SKILL.md)（及 [skills/agentcv-coach/SKILL.md](skills/agentcv-coach/SKILL.md)）会随桌面端与 `setup-mcp` 自动安装，规范 Agent 遵循「先读后改、严禁编造经历、先查图标再插入、按章节局部 `patch_section`、`fit_one_page` 收敛、导出校验」的完整闭环。
 
-### 3. 13 个结构化 MCP 工具一览
+### 4. 13 个结构化 MCP 工具一览
 
 | 工具名 | 作用 |
 |---|---|
@@ -210,28 +228,44 @@ icon:bytedance **字节跳动**
 | [`packages/core`](packages/core) | 零 Node 依赖同构核心：扩展 Markdown AST、CST YAML 保注释更新、章节区间精准拼接、四阶智能一页求解器 |
 | [`packages/icons`](packages/icons) | 139 个内置矢量图标注册表、中英文别名检索、SVG XSS 清洗器、本地自定义图标加载器 |
 | [`packages/templates`](packages/templates) | 10 套原创满页岗位模板、6 套无损 Scoped CSS 视觉皮肤、前后端共享的 A4 HTML/CSS 渲染器 |
-| [`packages/exporter`](packages/exporter) | Playwright Chromium 真矢量 PDF / 高 DPI PNG 导出与真实 A4 高度测量 |
-| [`packages/cli`](packages/cli) | `WorkspaceService`（原子锁、409 冲突保护、50 份快照、`journal.jsonl`）、多简历管理、本地 HTTP/WS 服务与 CLI |
-| [`packages/mcp`](packages/mcp) | 13 个标准 MCP 工具与 `resume://current` 资源 |
+| [`packages/exporter`](packages/exporter) | 按需动态加载的 Playwright Chromium / 系统 Edge 真矢量 PDF / 高 DPI PNG 导出与真实 A4 高度测量 |
+| [`packages/cli`](packages/cli) | `WorkspaceService`（原子锁、409 冲突保护、50 份快照、`journal.jsonl`）、`workspace-pointer`、`setup-mcp`、本地 HTTP/WS 服务与 CLI |
+| [`packages/mcp`](packages/mcp) | 13 个标准 MCP 工具与 `resume://current` 资源（支持按次动态工作区解析） |
+| [`packages/agentcv`](packages/agentcv) | 自包含 `npx agentcv` 单包分发组装产物（`esbuild` + `web-dist` + `skills`） |
 | [`apps/web`](apps/web) | React 19 + Vite 6 + Tailwind v4 + Tiptap + CodeMirror 6 独立整页与双模式前端工作台 |
-| [`skills/agentcv`](skills/agentcv) | 外部 AI Agent 协作 SOP Skill |
+| [`apps/desktop`](apps/desktop) | Electron（`electron-vite` + `electron-builder`）双端桌面客户端，内置 Chromium 导出与免 Node MCP 托管 |
+| [`skills/agentcv`](skills/agentcv) | 外部 AI Agent 协作 SOP Skill（含 `agentcv-coach` 简历辅导 Skill） |
 
 ---
 
-## 开发与测试
+## 从源码构建与开发
+
+### 环境要求
+- **Node.js** `>= 20`
+- **pnpm** `>= 9`
 
 ```bash
-# 全仓类型检查
-pnpm -r typecheck
+git clone https://github.com/LILEOO/agentcv.git
+cd agentcv
 
-# 全仓构建
-pnpm -r build
+# 安装依赖并构建全部子包与前端产物
+pnpm install
+pnpm build
 
-# 运行 152+ 单元与集成测试（Vitest）
-pnpm -r test
+# 启动 Web 开发模式 / 桌面端开发模式
+pnpm dev:web
+pnpm dev:desktop
 
-# 运行真实浏览器端到端回归测试（Playwright）
+# 全仓类型检查与全量测试
+pnpm typecheck
+pnpm test
 pnpm test:e2e
+pnpm --filter @agentcv/desktop test:e2e
+
+# 本地打包桌面端 / 自包含 CLI 单包
+pnpm pack:mac
+pnpm pack:win
+pnpm pack:cli
 ```
 
 欢迎阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 参与贡献。

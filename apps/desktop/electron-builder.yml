@@ -28,6 +28,7 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   hardenedRuntime: true
+  artifactName: AgentCV-${version}-${arch}-mac.${ext}
   extendInfo:
     CFBundleDocumentTypes:
       - CFBundleTypeName: Markdown Resume
@@ -46,8 +47,6 @@ mac:
         - x64
 dmg:
   artifactName: AgentCV-${version}-${arch}.${ext}
-zip:
-  artifactName: AgentCV-${version}-${arch}-mac.${ext}
 win:
   icon: build/icon.ico
   target:

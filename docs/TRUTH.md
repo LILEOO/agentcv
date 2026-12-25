@@ -16,21 +16,32 @@
 ### 系统拓扑与 Owner 边界
 ```mermaid
 flowchart LR
-  User["人类 (apps/web)"] <-->|"HTTP + WS /ws"| DevSrv["packages/cli (WorkspaceService)"]
-  Agent["外部 Agent (CLI / MCP)"] <-->|"原子锁 + journal.jsonl"| DevSrv
+  Pages["GitHub Pages (纯静态试用)"] --> Web["apps/web (React 19 + Vite 6)"]
+  Desktop["apps/desktop (Electron · DMG / EXE)"] -->|"主进程直启 loopback"| DevSrv["packages/cli (WorkspaceService)"]
+  Desktop -->|"注入 ExporterAdapter"| ElecExp["Electron 内置 Chromium"]
+  Desktop -->|"ELECTRON_RUN_AS_NODE=1"| Agent["外部 Agent (CLI / MCP / run-mcp.mjs)"]
+  NPX["packages/agentcv (npx agentcv)"] --> DevSrv
+  NPX --> Agent
+  Web <-->|"HTTP + WS /ws"| DevSrv
+  Agent <-->|"原子锁 + journal.jsonl"| DevSrv
+  Agent -.->|"runtime.json / active-workspace.json"| Desktop
   DevSrv <-->|"单文件真相"| File[("resume.md + .agentcv/")]
-  User --> Core["packages/core + icons + templates"]
+  Web --> Core["packages/core + icons + templates"]
   DevSrv --> Core
-  DevSrv --> Exp["packages/exporter (Playwright PDF)"]
-  User -.->|"无后端纯静态模式"| IDB[("IndexedDB + @media print")]
+  DevSrv --> Exp["packages/exporter (playwright-core)"]
+  Web -.->|"无后端纯静态模式"| IDB[("IndexedDB + @media print")]
 ```
 
 | 核心数据 / 能力 | 唯一写入 Owner | 允许调用方 / 禁止跨层路径 | 契约方式 |
 |---|---|---|---|
 | 文档语法、AST、章节拼接、样式 Schema | `packages/core` | 允许：web / cli / mcp / templates；禁止：其他包各自正则改 `resume.md` | 同构 TS API |
 | 图标注册、别名检索、SVG XSS 清洗 | `packages/icons` | 允许：templates / web / cli / mcp；禁止：未清洗 SVG 直接注入 DOM | 同构 TS API |
-| A4 HTML/CSS 共享渲染骨架 | `packages/templates` | 允许：web 预览、exporter PDF；禁止：预览与导出各写一套 DOM/CSS | `renderResumeHtml()` |
-| 磁盘原子落盘、409 冲突保护、快照与 journal | `packages/cli` (`WorkspaceService`) | 允许：cli / mcp / local HTTP API；禁止：绕过锁和版本校验直写 | 文件锁 + 原子 rename |
+| A4 HTML/CSS 共享渲染骨架 | `packages/templates` | 允许：web 预览、exporter PDF、desktop 导出；禁止：预览与导出各写一套 DOM/CSS | `renderResumeHtml()` |
+| 磁盘原子落盘、409 冲突保护、快照与 journal | `packages/cli` (`WorkspaceService`) | 允许：cli / mcp / local HTTP API / desktop；禁止：绕过锁和版本校验直写 | 文件锁 + 原子 rename |
+| 共享活跃工作区指针（`~/.agentcv/active-workspace.json`） | `packages/cli` (`workspace-pointer`) | `apps/desktop` 切目录/简历与 `setup-mcp --workspace` 经此模块原子写入；`packages/mcp` 按次只读 | 原子 rename JSON |
+| 外部 AI 宿主配置与启动器（`setup-mcp` / `~/.agentcv/run-mcp.mjs` / `install-state.json`） | `packages/cli` (`setup-mcp`) | CLI 命令与 `apps/desktop` IPC/启动自愈共用同一实现；禁止桌面端与 CLI 双套配置合并 | `setupMcpHost()` / `syncInstalledMcpHosts()` |
+| 桌面端壳、窗口状态（`desktop-state.json`）与运行时发现（`~/.agentcv/runtime.json`） | `apps/desktop` (`StateStore` / `RuntimeRegistry` / `ElectronExporterAdapter`) | 启动写 `runtime.json`（`0600`）、退出删除；`packages/mcp` 仅校验 `pid` 与 token 后委托导出或离线 `--export-worker` | `ExporterAdapter` + loopback token |
+| 自包含 npm 单包组装（`agentcv`） | `packages/agentcv` | 仅聚合 `packages/*` + `apps/web/dist` + `skills/*`；禁止在包内编写业务逻辑 | `esbuild` 单文件产物 |
 
 ## 2. 当前生效规则
 ### 开源与版权红线
@@ -58,3 +69,4 @@ flowchart LR
 | 2026-12-23 | 岗位模板（10 套满页原创 MIT 范本）与视觉风格（6 套无损 CSS 皮肤）解耦，并支持无限份「我的简历」多文档工作区 | 模板与皮肤混为一体、直接抄袭 CodeCV 版权文本、单文件固定工作台 | 对齐用户选模板心智、杜绝 MIT 仓库版权风险、满足多岗位投递与 Agent 多版本派生 |
 | 2026-12-23 | V2.1：整页统一图标倍率 `style.iconScale`（默认 `1.25`，范围 `0.85~1.80`）落盘 Frontmatter；「我的简历」与「模板中心」升级为方案 A 独立全屏页（Hash 路由 `#/resumes`、`#/templates`、`#/editor`） | 写死 `1.05em` 或逐个图标独立尺寸语法、毛玻璃模态弹窗承载模板中心与我的简历 | 让图标默认更清晰且整页统一可调，释放完整视口浏览多简历与 10 套模板画廊，同时保持编辑器顶栏清爽与静态部署零配置 |
 | 2026-12-23 | 仓库对外发布协议切换为 **PolyForm Noncommercial License 1.0.0**（商业授权联系 `kurtallison8956@gmail.com`），并通过方式 A 重建干净初始历史推送至公开仓库 | 继续使用 MIT 允许无条件商用、在 MIT 上硬拼非商用条款 | 保护作者商业化权利（个人求职免费，商用须书面授权），同时保持所有上游依赖为宽松开源协议以确保双协议商业授权合法无负担 |
+| 2026-12-25 | 产品化双通道分发：自包含 `npx agentcv` 单包（`esbuild`）+ **Electron** 桌面端（`electron-vite` + `electron-builder` + `electron-updater`），内置 Chromium 经 `ExporterAdapter`（含离线 `--export-worker`）零 Chrome 依赖导出，配合 GitHub Actions 免签名双端出包与 GitHub Pages 演示站 | Tauri v2 + Sidecar、Electrobun、Pake（`tw93/Pake`）、仅发 `npx` 不做桌面端 | 内置 Chromium 彻底消除 macOS/Windows 双内核排版差异与本机 Chrome/Node 依赖，`ELECTRON_RUN_AS_NODE=1` 免重写托管 13 个 MCP 工具；Pake 无法托管本地服务，Tauri/Electrobun 默认 WebView 缺跨端一致 `printToPDF` |

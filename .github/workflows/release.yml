@@ -1,0 +1,351 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      has_npm_token: ${{ steps.meta.outputs.has_npm_token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          NPM_TOKEN_PRESENT: ${{ secrets.NPM_TOKEN != '' }}
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            RAW_TAG="${{ github.ref_name }}"
+            VERSION="${RAW_TAG#v}"
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid release tag format: $RAW_TAG (expected vX.Y.Z)" >&2
+              exit 1
+            fi
+          else
+            VERSION="$(node -p "require('./apps/desktop/package.json').version")"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "has_npm_token=${NPM_TOKEN_PRESENT}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version: $VERSION"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build all packages
+        run: pnpm build
+
+      - name: Run unit & integration tests (non-browser packages)
+        run: |
+          pnpm --filter @agentcv/core test
+          pnpm --filter @agentcv/icons test
+          pnpm --filter @agentcv/templates test
+          pnpm --filter @agentcv/cli test
+          pnpm --filter @agentcv/mcp test
+          pnpm --filter @agentcv/web test
+          pnpm --filter @agentcv/desktop test
+
+      - name: Install Playwright Chromium & run exporter, CLI pack-smoke, and E2E tests
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm --filter @agentcv/exporter test
+          pnpm --filter agentcv test
+          pnpm test:e2e
+
+  build-mac:
+    runs-on: macos-15
+    needs: [verify]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync package versions
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const version = process.env.RELEASE_VERSION;
+            for (const file of ['package.json', 'apps/desktop/package.json', 'packages/agentcv/package.json']) {
+              const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+              pkg.version = version;
+              fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
+            }
+          "
+
+      - name: Build all packages
+        run: pnpm build
+
+      - name: Build macOS installers (arm64 + x64)
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "${CSC_LINK:-}" ]; then
+            echo "CSC_LINK not set; building unsigned macOS artifacts."
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          elif [ -z "${APPLE_ID:-}" ] || [ -z "${APPLE_APP_SPECIFIC_PASSWORD:-}" ] || [ -z "${APPLE_TEAM_ID:-}" ]; then
+            echo "Apple notarization credentials incomplete; signing without notarization."
+            unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          fi
+          pnpm --filter @agentcv/desktop exec electron-builder --mac --publish never
+
+      - name: Verify macOS app bundles have no broken symlinks
+        run: |
+          for app in apps/desktop/release/mac-arm64/AgentCV.app apps/desktop/release/mac/AgentCV.app; do
+            test -d "$app"
+            test -f "$app/Contents/Resources/web-dist/index.html"
+            test -f "$app/Contents/Resources/mcp-server/mcp.mjs"
+            test -f "$app/Contents/Resources/skills/agentcv/SKILL.md"
+            test -f "$app/Contents/Resources/LICENSE"
+            broken="$(find "$app" -type l ! -exec test -e {} \; -print)"
+            if [ -n "$broken" ]; then
+              echo "Broken symlinks found in $app:" >&2
+              echo "$broken" >&2
+              exit 1
+            fi
+          done
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-mac
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-mac.yml
+
+  build-win:
+    runs-on: windows-latest
+    needs: [verify]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync package versions
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const version = process.env.RELEASE_VERSION;
+            for (const file of ['package.json', 'apps/desktop/package.json', 'packages/agentcv/package.json']) {
+              const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+              pkg.version = version;
+              fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
+            }
+          "
+
+      - name: Build all packages
+        run: pnpm build
+
+      - name: Build Windows installers (x64 NSIS + Portable)
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if [ -z "${CSC_LINK:-}" ]; then
+            echo "WIN_CSC_LINK not set; building unsigned Windows artifacts."
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            unset CSC_LINK CSC_KEY_PASSWORD
+          fi
+          pnpm --filter @agentcv/desktop exec electron-builder --win --publish never
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-win
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest.yml
+
+  publish-release:
+    runs-on: ubuntu-latest
+    needs: [verify, build-mac, build-win]
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-mac
+          path: release-assets
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-win
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt and release notes
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          cd release-assets
+          ls -la
+          sha256sum *.dmg *.zip *.exe *.blockmap latest*.yml > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cd ..
+          cat <<EOF > RELEASE_NOTES.md
+          ## AgentCV v${RELEASE_VERSION}
+
+          ### 下载安装
+          - **macOS (Apple Silicon)**：\`AgentCV-${RELEASE_VERSION}-arm64.dmg\`（或 \`.zip\`）
+          - **macOS (Intel)**：\`AgentCV-${RELEASE_VERSION}-x64.dmg\`（或 \`.zip\`）
+          - **Windows (x64 安装版)**：\`AgentCV-Setup-${RELEASE_VERSION}-x64.exe\`
+          - **Windows (x64 绿色便携版)**：\`AgentCV-Portable-${RELEASE_VERSION}-x64.exe\`
+
+          > 桌面端内置 Chromium 与 MCP 服务，无需本机安装 Chrome 或 Node.js，即可完成双模式编辑、四阶智能一页与真矢量 PDF 导出。
+
+          ### 免签名首次打开指引
+          当前版本为开源免签名构建，首次打开时系统安全提示属正常现象：
+          - **macOS**：拖入 \`Applications\` 后首次右键点击 **AgentCV.app → 打开**；若仍提示“已损坏”或无法验证开发者，在终端执行：
+            \`\`\`bash
+            xattr -cr /Applications/AgentCV.app
+            \`\`\`
+          - **Windows**：若出现 SmartScreen 拦截提示，点击 **「更多信息」→「仍要运行」**。
+
+          ### 命令行与在线试玩
+          - **一行命令体验**：\`npx agentcv\` · 配置 AI Agent：\`npx agentcv setup-mcp\`
+          - **0 秒在线试玩**：https://lileoo.github.io/agentcv/
+
+          ### 校验和
+          下载后可用 \`SHA256SUMS.txt\` 校验完整性：
+          \`\`\`bash
+          shasum -a 256 -c SHA256SUMS.txt
+          \`\`\`
+
+          ---
+          License: **PolyForm-Noncommercial-1.0.0**（个人非商用免费，商用需书面授权）。
+          EOF
+
+      - name: Upload combined release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          if-no-files-found: error
+          path: |
+            release-assets/*
+            RELEASE_NOTES.md
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: AgentCV ${{ github.ref_name }}
+          body_path: RELEASE_NOTES.md
+          files: release-assets/*
+
+  publish-npm:
+    runs-on: ubuntu-latest
+    needs: [verify]
+    if: github.ref_type == 'tag' && needs.verify.outputs.has_npm_token == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync package versions
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const version = process.env.RELEASE_VERSION;
+            for (const file of ['package.json', 'apps/desktop/package.json', 'packages/agentcv/package.json']) {
+              const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+              pkg.version = version;
+              fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
+            }
+          "
+
+      - name: Build all packages
+        run: pnpm build
+
+      - name: Publish agentcv to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          test -n "${NODE_AUTH_TOKEN}"
+          pnpm --filter agentcv publish --access public --no-git-checks

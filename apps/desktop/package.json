@@ -1,6 +1,8 @@
 {
   "name": "@agentcv/desktop",
   "version": "0.1.0",
+  "description": "AgentCV desktop workbench with built-in Chromium vector PDF export and zero-Node MCP bridge.",
+  "author": "LILEOO <kurtallison8956@gmail.com>",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
