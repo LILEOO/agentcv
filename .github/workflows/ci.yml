@@ -21,17 +21,17 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
-        run: pnpm -r typecheck
-
       - name: Build all packages
-        run: pnpm -r build
+        run: pnpm build
+
+      - name: Typecheck
+        run: pnpm typecheck
 
       - name: Run unit & integration tests (non-browser packages)
         run: |
@@ -41,9 +41,11 @@ jobs:
           pnpm --filter @agentcv/cli test
           pnpm --filter @agentcv/mcp test
           pnpm --filter @agentcv/web test
+          pnpm --filter @agentcv/desktop test
 
-      - name: Install Playwright Chromium & run exporter + E2E tests
+      - name: Install Playwright Chromium & run exporter, CLI pack-smoke, and E2E tests
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm --filter @agentcv/exporter test
+          pnpm --filter agentcv test
           pnpm test:e2e
