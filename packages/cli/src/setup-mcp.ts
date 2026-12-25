@@ -447,16 +447,21 @@ async function main() {
         env: process.env,
       });
     } else {
-      const quote = (value) => \`"\${String(value).replaceAll('"', '""')}"\`;
-      child = spawn(
-        'cmd.exe',
-        ['/d', '/s', '/c', ['npx', ...npxArgs].map(quote).join(' ')],
-        {
-          stdio: 'inherit',
-          env: process.env,
-          windowsVerbatimArguments: true,
-        },
-      );
+      const quote = (value) => {
+        const str = String(value);
+        if (str.includes('"')) {
+          throw new Error(
+            'Windows npx launcher argument cannot contain double quotes.',
+          );
+        }
+        return \`"\${str}"\`;
+      };
+      const cmdLine = \`"\${['npx', ...npxArgs].map(quote).join(' ')}"\`;
+      child = spawn('cmd.exe', ['/d', '/s', '/c', cmdLine], {
+        stdio: 'inherit',
+        env: process.env,
+        windowsVerbatimArguments: true,
+      });
     }
   } else {
     child = spawn('npx', npxArgs, {
@@ -581,6 +586,84 @@ function formatTomlKey(key: string): string {
   return /^[A-Za-z0-9_-]+$/.test(key) ? key : escapeTomlBasicString(key);
 }
 
+function parseTomlKeyPath(
+  input: string,
+  startIndex: number,
+  isEnd: (ch: string | undefined, idx: number) => boolean,
+): { segments: string[]; endIndex: number } | null {
+  let i = startIndex;
+  const segments: string[] = [];
+
+  while (true) {
+    while (i < input.length && (input[i] === ' ' || input[i] === '\t')) {
+      i += 1;
+    }
+    if (isEnd(input[i], i)) {
+      break;
+    }
+
+    const ch = input[i];
+    if (ch === '"') {
+      i += 1;
+      let seg = '';
+      let endQuote = false;
+      while (i < input.length) {
+        if (input[i] === '\\' && i + 1 < input.length) {
+          seg += input[i + 1]!;
+          i += 2;
+          continue;
+        }
+        if (input[i] === '"') {
+          i += 1;
+          endQuote = true;
+          break;
+        }
+        seg += input[i]!;
+        i += 1;
+      }
+      if (!endQuote) return null;
+      segments.push(seg);
+    } else if (ch === "'") {
+      i += 1;
+      const endIdx = input.indexOf("'", i);
+      if (endIdx < 0) return null;
+      segments.push(input.slice(i, endIdx));
+      i = endIdx + 1;
+    } else {
+      const segStart = i;
+      while (i < input.length && /[A-Za-z0-9_-]/.test(input[i]!)) {
+        i += 1;
+      }
+      if (i === segStart) return null;
+      segments.push(input.slice(segStart, i));
+    }
+
+    while (i < input.length && (input[i] === ' ' || input[i] === '\t')) {
+      i += 1;
+    }
+    if (input[i] === '.') {
+      i += 1;
+      while (i < input.length && (input[i] === ' ' || input[i] === '\t')) {
+        i += 1;
+      }
+      if (isEnd(input[i], i)) return null;
+      continue;
+    }
+    if (isEnd(input[i], i)) {
+      break;
+    }
+    return null;
+  }
+
+  if (segments.length === 0) return null;
+  return { segments, endIndex: i };
+}
+
+function parseTomlKeySegments(lhs: string): string[] | null {
+  const parsed = parseTomlKeyPath(lhs, 0, (ch) => ch === undefined);
+  return parsed ? parsed.segments : null;
+}
+
 function parseTomlHeaderSegments(
   line: string,
   configPath: string,
@@ -592,97 +675,28 @@ function parseTomlHeaderSegments(
   const openLen = isArrayTable ? 2 : 1;
   const closeToken = isArrayTable ? ']]' : ']';
 
-  let i = openLen;
-  const segments: string[] = [];
-  let closed = false;
-
-  while (i < trimmed.length) {
-    while (i < trimmed.length && (trimmed[i] === ' ' || trimmed[i] === '\t')) {
-      i += 1;
-    }
-    if (trimmed.startsWith(closeToken, i)) {
-      const rest = trimmed.slice(i + closeToken.length).trim();
-      if (rest.length > 0 && !rest.startsWith('#')) {
-        throw new Error(
-          `Malformed TOML table header in ${configPath}: ${trimmed}. Please fix the file manually; AgentCV left it untouched.`,
-        );
-      }
-      closed = true;
-      break;
-    }
-
-    const ch = trimmed[i];
-    if (ch === '"') {
-      i += 1;
-      let seg = '';
-      let endQuote = false;
-      while (i < trimmed.length) {
-        if (trimmed[i] === '\\' && i + 1 < trimmed.length) {
-          seg += trimmed[i + 1]!;
-          i += 2;
-          continue;
-        }
-        if (trimmed[i] === '"') {
-          i += 1;
-          endQuote = true;
-          break;
-        }
-        seg += trimmed[i]!;
-        i += 1;
-      }
-      if (!endQuote) {
-        throw new Error(
-          `Malformed TOML table header in ${configPath}: ${trimmed}. Please fix the file manually; AgentCV left it untouched.`,
-        );
-      }
-      segments.push(seg);
-    } else if (ch === "'") {
-      i += 1;
-      const endIdx = trimmed.indexOf("'", i);
-      if (endIdx < 0) {
-        throw new Error(
-          `Malformed TOML table header in ${configPath}: ${trimmed}. Please fix the file manually; AgentCV left it untouched.`,
-        );
-      }
-      segments.push(trimmed.slice(i, endIdx));
-      i = endIdx + 1;
-    } else {
-      const start = i;
-      while (i < trimmed.length && /[A-Za-z0-9_-]/.test(trimmed[i]!)) {
-        i += 1;
-      }
-      if (i === start) {
-        throw new Error(
-          `Malformed TOML table header in ${configPath}: ${trimmed}. Please fix the file manually; AgentCV left it untouched.`,
-        );
-      }
-      segments.push(trimmed.slice(start, i));
-    }
-
-    while (i < trimmed.length && (trimmed[i] === ' ' || trimmed[i] === '\t')) {
-      i += 1;
-    }
-    if (trimmed[i] === '.') {
-      i += 1;
-    } else if (!trimmed.startsWith(closeToken, i)) {
-      throw new Error(
-        `Malformed TOML table header in ${configPath}: ${trimmed}. Please fix the file manually; AgentCV left it untouched.`,
-      );
-    }
+  const parsed = parseTomlKeyPath(trimmed, openLen, (_ch, idx) =>
+    trimmed.startsWith(closeToken, idx),
+  );
+  if (!parsed || !trimmed.startsWith(closeToken, parsed.endIndex)) {
+    throw new Error(
+      `Malformed TOML table header in ${configPath}: ${trimmed}. Please fix the file manually; AgentCV left it untouched.`,
+    );
   }
-
-  if (!closed || segments.length === 0) {
+  const rest = trimmed.slice(parsed.endIndex + closeToken.length).trim();
+  if (rest.length > 0 && !rest.startsWith('#')) {
     throw new Error(
       `Malformed TOML table header in ${configPath}: ${trimmed}. Please fix the file manually; AgentCV left it untouched.`,
     );
   }
 
-  return { segments, isArrayTable };
+  return { segments: parsed.segments, isArrayTable };
 }
 
 function advanceTomlValueState(
   line: string,
   state: { multilineBasic: boolean; multilineLiteral: boolean; bracketDepth: number },
+  configPath: string,
 ): void {
   let i = 0;
   let inBasic = false;
@@ -769,17 +783,27 @@ function advanceTomlValueState(
     }
     i += 1;
   }
+
+  if (inBasic || inLiteral) {
+    throw new Error(
+      `Malformed TOML (unclosed string) in ${configPath}: ${line.trim()}. Please fix the file manually; AgentCV left it untouched.`,
+    );
+  }
 }
 
 interface TomlSection {
   headerSegments: string[] | null;
+  isArrayTable: boolean;
+  keyAssignments: string[][];
   lines: string[];
 }
 
 function parseTomlSections(raw: string, configPath: string): TomlSection[] {
   const normalized = raw.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
-  const sections: TomlSection[] = [{ headerSegments: null, lines: [] }];
+  const sections: TomlSection[] = [
+    { headerSegments: null, isArrayTable: false, keyAssignments: [], lines: [] },
+  ];
   const valueState = {
     multilineBasic: false,
     multilineLiteral: false,
@@ -803,6 +827,8 @@ function parseTomlSections(raw: string, configPath: string): TomlSection[] {
         if (parsedHeader) {
           sections.push({
             headerSegments: parsedHeader.segments,
+            isArrayTable: parsedHeader.isArrayTable,
+            keyAssignments: [],
             lines: [line],
           });
           continue;
@@ -816,17 +842,20 @@ function parseTomlSections(raw: string, configPath: string): TomlSection[] {
       }
       const lhs = trimmed.slice(0, eqIndex).trim();
       const rhs = trimmed.slice(eqIndex + 1);
-      if (!lhs) {
+      const keySegments = parseTomlKeySegments(lhs);
+      if (!keySegments) {
         throw new Error(
           `Malformed TOML key in ${configPath}: ${trimmed}. Please fix the file manually; AgentCV left it untouched.`,
         );
       }
-      advanceTomlValueState(rhs, valueState);
-      sections[sections.length - 1]!.lines.push(line);
+      advanceTomlValueState(rhs, valueState, configPath);
+      const currentSection = sections[sections.length - 1]!;
+      currentSection.keyAssignments.push(keySegments);
+      currentSection.lines.push(line);
       continue;
     }
 
-    advanceTomlValueState(line, valueState);
+    advanceTomlValueState(line, valueState, configPath);
     sections[sections.length - 1]!.lines.push(line);
   }
 
@@ -843,7 +872,18 @@ function parseTomlSections(raw: string, configPath: string): TomlSection[] {
   return sections;
 }
 
-function isAgentCvTomlSection(segments: string[] | null): boolean {
+function isAgentCvTomlPath(segments: string[] | null): boolean {
+  return Boolean(
+    segments &&
+      segments.length >= 2 &&
+      segments[0] === 'mcp_servers' &&
+      segments[1] === 'agentcv',
+  );
+}
+
+function isAgentCvTomlSection(section: TomlSection): boolean {
+  if (section.isArrayTable) return false;
+  const segments = section.headerSegments;
   if (!segments || segments.length < 2) return false;
   return (
     segments[0] === 'mcp_servers' &&
@@ -876,6 +916,7 @@ function extractExistingAgentCvFileFromToml(raw: string, configPath: string): st
   }
   for (const section of sections) {
     if (
+      !section.isArrayTable &&
       section.headerSegments &&
       section.headerSegments.length === 3 &&
       section.headerSegments[0] === 'mcp_servers' &&
@@ -883,13 +924,21 @@ function extractExistingAgentCvFileFromToml(raw: string, configPath: string): st
       section.headerSegments[2] === 'env'
     ) {
       for (const line of section.lines.slice(1)) {
-        const match = /^\s*AGENTCV_FILE\s*=\s*"((?:\\.|[^"\\])*)"/.exec(line);
-        if (match) {
+        const basicMatch =
+          /^\s*AGENTCV_FILE\s*=\s*"((?:\\.|[^"\\])*)"(?:\s*(?:#.*)?)?$/.exec(
+            line,
+          );
+        if (basicMatch) {
           try {
-            return JSON.parse(`"${match[1]!}"`) as string;
+            return JSON.parse(`"${basicMatch[1]!}"`) as string;
           } catch {
             return undefined;
           }
+        }
+        const literalMatch =
+          /^\s*AGENTCV_FILE\s*=\s*'([^']*)'(?:\s*(?:#.*)?)?$/.exec(line);
+        if (literalMatch) {
+          return literalMatch[1]!;
         }
       }
     }
@@ -897,24 +946,38 @@ function extractExistingAgentCvFileFromToml(raw: string, configPath: string): st
   return undefined;
 }
 
-function hasInlineAgentCvConflict(sections: TomlSection[]): boolean {
+function extractTrailingHeaderComments(lines: string[]): string[] {
+  let idx = lines.length - 1;
+  while (idx > 0 && lines[idx]!.trim() === '') {
+    idx -= 1;
+  }
+  const commentEnd = idx;
+  while (idx > 0 && lines[idx]!.trim().startsWith('#')) {
+    idx -= 1;
+  }
+  if (idx === commentEnd) {
+    return [];
+  }
+  return lines.slice(idx + 1);
+}
+
+function hasAgentCvTomlConflict(sections: TomlSection[]): string | null {
   for (const section of sections) {
-    if (
-      section.headerSegments === null &&
-      section.lines.some((line) => /^\s*mcp_servers\.agentcv\b\s*=/.test(line))
-    ) {
-      return true;
+    if (section.isArrayTable && isAgentCvTomlPath(section.headerSegments)) {
+      return `Conflicting array table "[[${section.headerSegments!.join('.')}]]"`;
     }
-    if (
-      section.headerSegments &&
-      section.headerSegments.length === 1 &&
-      section.headerSegments[0] === 'mcp_servers' &&
-      section.lines.some((line) => /^\s*(?:agentcv|"agentcv"|'agentcv')\s*=/.test(line))
-    ) {
-      return true;
+    if (isAgentCvTomlSection(section)) {
+      continue;
+    }
+    const prefix = section.headerSegments ?? [];
+    for (const keySegments of section.keyAssignments) {
+      const fullPath = [...prefix, ...keySegments];
+      if (isAgentCvTomlPath(fullPath)) {
+        return `Conflicting inline "${fullPath.join('.')}" entry`;
+      }
     }
   }
-  return false;
+  return null;
 }
 
 function mergeCodexToml(
@@ -928,15 +991,16 @@ function mergeCodexToml(
   }
 
   const sections = parseTomlSections(raw, configPath);
-  if (hasInlineAgentCvConflict(sections)) {
+  const conflict = hasAgentCvTomlConflict(sections);
+  if (conflict) {
     throw new Error(
-      `Conflicting inline "mcp_servers.agentcv" entry in ${configPath}. Please migrate it to [mcp_servers.agentcv] manually; AgentCV left it untouched.`,
+      `${conflict} in ${configPath}. Please migrate it to [mcp_servers.agentcv] manually; AgentCV left it untouched.`,
     );
   }
 
   const blockLines = renderCodexAgentCvBlock(entry, eol);
   const firstAgentCvIndex = sections.findIndex((section) =>
-    isAgentCvTomlSection(section.headerSegments),
+    isAgentCvTomlSection(section),
   );
 
   const outputSections: TomlSection[] = [];
@@ -944,13 +1008,27 @@ function mergeCodexToml(
 
   for (let i = 0; i < sections.length; i += 1) {
     const section = sections[i]!;
-    if (isAgentCvTomlSection(section.headerSegments)) {
+    if (isAgentCvTomlSection(section)) {
       if (i === firstAgentCvIndex && !inserted) {
         outputSections.push({
           headerSegments: ['mcp_servers', 'agentcv'],
+          isArrayTable: false,
+          keyAssignments: [],
           lines: [...blockLines, ''],
         });
         inserted = true;
+      }
+      const nextSection = sections[i + 1];
+      if (nextSection && !isAgentCvTomlSection(nextSection)) {
+        const trailingComments = extractTrailingHeaderComments(section.lines);
+        if (trailingComments.length > 0) {
+          outputSections.push({
+            headerSegments: null,
+            isArrayTable: false,
+            keyAssignments: [],
+            lines: trailingComments,
+          });
+        }
       }
       continue;
     }
@@ -1025,39 +1103,73 @@ export function detectInstalledMcpHosts(
   });
 }
 
+interface PreparedHostConfig {
+  host: McpHostId;
+  label: string;
+  configPath: string;
+  nextRaw: string;
+  action: 'created' | 'updated' | 'unchanged' | 'planned';
+  entry: McpServerEntry;
+}
+
+function prepareHostConfig(
+  host: McpHostId,
+  configPath: string,
+  entry: McpServerEntry,
+  dryRun: boolean,
+): PreparedHostConfig {
+  const existed = existsSync(configPath);
+  let previousRaw = '';
+  let nextRaw: string;
+
+  if (host === 'codex') {
+    previousRaw = existed ? readFileSync(configPath, 'utf8') : '';
+    nextRaw = mergeCodexToml(previousRaw, entry, configPath);
+  } else {
+    const parsed = parseJsonHostConfig(configPath);
+    previousRaw = existed ? readFileSync(configPath, 'utf8') : '';
+    const prevServers = isPlainObject(parsed.mcpServers)
+      ? parsed.mcpServers
+      : {};
+    const nextConfig: Record<string, unknown> = {
+      ...parsed,
+      mcpServers: {
+        ...prevServers,
+        agentcv: entry,
+      },
+    };
+    nextRaw = `${JSON.stringify(nextConfig, null, 2)}\n`;
+  }
+
+  const action = dryRun
+    ? 'planned'
+    : existed && previousRaw === nextRaw
+      ? 'unchanged'
+      : existed
+        ? 'updated'
+        : 'created';
+
+  return {
+    host,
+    label: HOST_LABELS[host],
+    configPath,
+    nextRaw,
+    action,
+    entry,
+  };
+}
+
 function applyHostConfig(
   host: McpHostId,
   configPath: string,
   entry: McpServerEntry,
   dryRun: boolean,
 ): 'created' | 'updated' | 'unchanged' | 'planned' {
-  const existed = existsSync(configPath);
-  if (host === 'codex') {
-    const previousRaw = existed ? readFileSync(configPath, 'utf8') : '';
-    const nextRaw = mergeCodexToml(previousRaw, entry, configPath);
-    if (dryRun) return 'planned';
-    if (existed && previousRaw === nextRaw) return 'unchanged';
-    writeFileAtomic(configPath, nextRaw);
-    return existed ? 'updated' : 'created';
+  const prepared = prepareHostConfig(host, configPath, entry, dryRun);
+  if (!dryRun && (prepared.action === 'created' || prepared.action === 'updated')) {
+    writeFileAtomic(configPath, prepared.nextRaw);
   }
-
-  const parsed = parseJsonHostConfig(configPath);
-  const previousRaw = existed ? readFileSync(configPath, 'utf8') : '';
-  const prevServers = isPlainObject(parsed.mcpServers)
-    ? parsed.mcpServers
-    : {};
-  const nextConfig: Record<string, unknown> = {
-    ...parsed,
-    mcpServers: {
-      ...prevServers,
-      agentcv: entry,
-    },
-  };
-  const nextRaw = `${JSON.stringify(nextConfig, null, 2)}\n`;
-  if (dryRun) return 'planned';
-  if (existed && previousRaw === nextRaw) return 'unchanged';
-  writeFileAtomic(configPath, nextRaw);
-  return existed ? 'updated' : 'created';
+  return prepared.action;
 }
 
 function getExistingPinnedWorkspaceFile(
@@ -1084,20 +1196,29 @@ function getExistingPinnedWorkspaceFile(
   }
 }
 
-function installSkillsForHosts(
-  hosts: McpHostId[],
-  homeDir: string,
-  env: NodeJS.ProcessEnv,
-  dryRun: boolean,
-  explicitSourceDir?: string,
-): SkillInstallResult[] {
+function validateSkillsSource(explicitSourceDir?: string): string {
   const sourceDir = explicitSourceDir ?? resolveDefaultSkillsSourceDir();
   if (!sourceDir || !existsSync(sourceDir)) {
     throw new Error(
       'Could not locate bundled AgentCV skills directory (expected skills/agentcv and skills/agentcv-coach).',
     );
   }
+  for (const skillName of BUNDLED_SKILL_NAMES) {
+    const srcSkillMd = join(sourceDir, skillName, 'SKILL.md');
+    if (!existsSync(srcSkillMd)) {
+      throw new Error(`Missing bundled skill file: ${srcSkillMd}`);
+    }
+  }
+  return sourceDir;
+}
 
+function installSkillsForHosts(
+  hosts: McpHostId[],
+  homeDir: string,
+  env: NodeJS.ProcessEnv,
+  dryRun: boolean,
+  sourceDir: string,
+): SkillInstallResult[] {
   const targetDirs = Array.from(
     new Set(hosts.map((host) => getHostSkillsDir(host, homeDir, env))),
   );
@@ -1107,9 +1228,6 @@ function installSkillsForHosts(
     for (const skillName of BUNDLED_SKILL_NAMES) {
       const src = join(sourceDir, skillName);
       const srcSkillMd = join(src, 'SKILL.md');
-      if (!existsSync(srcSkillMd)) {
-        throw new Error(`Missing bundled skill file: ${srcSkillMd}`);
-      }
       const dest = join(targetDir, skillName);
       const destSkillMd = join(dest, 'SKILL.md');
       const existed = existsSync(destSkillMd);
@@ -1206,46 +1324,63 @@ export async function setupMcpHost(
 
   const entry = buildMcpEntry(runtime, launcherPath, workspaceExtraEnv);
 
-  const hostResults: SetupMcpHostResult[] = [];
-  for (const host of uniqueHosts) {
-    const configPath = getHostConfigPath(host, homeDir, env);
-    const action = applyHostConfig(host, configPath, entry, dryRun);
-    hostResults.push({
+  const preparedHosts: PreparedHostConfig[] = uniqueHosts.map((host) =>
+    prepareHostConfig(
       host,
-      label: HOST_LABELS[host],
-      configPath,
-      action,
+      getHostConfigPath(host, homeDir, env),
       entry,
-    });
-  }
+      dryRun,
+    ),
+  );
 
-  const skillResults = installSkills
-    ? installSkillsForHosts(
-        uniqueHosts,
-        homeDir,
-        env,
-        dryRun,
-        options.skillsSourceDir,
-      )
-    : [];
+  const validatedSkillsSourceDir = installSkills
+    ? validateSkillsSource(options.skillsSourceDir)
+    : undefined;
 
-  if (!dryRun) {
+  let skillResults: SkillInstallResult[] = [];
+  if (dryRun) {
+    skillResults = installSkills
+      ? installSkillsForHosts(
+          uniqueHosts,
+          homeDir,
+          env,
+          true,
+          validatedSkillsSourceDir!,
+        )
+      : [];
+  } else {
     writeFileAtomic(launcherPath, buildMcpLauncherScript(), 0o755);
+
+    for (const prepared of preparedHosts) {
+      if (prepared.action === 'created' || prepared.action === 'updated') {
+        writeFileAtomic(prepared.configPath, prepared.nextRaw);
+      }
+    }
+
+    skillResults = installSkills
+      ? installSkillsForHosts(
+          uniqueHosts,
+          homeDir,
+          env,
+          false,
+          validatedSkillsSourceDir!,
+        )
+      : [];
 
     const now = new Date().toISOString();
     const updatedHosts: Partial<Record<McpHostId, ManagedMcpHostRecord>> = {
       ...(existingState?.hosts ?? {}),
     };
-    for (const hostResult of hostResults) {
-      updatedHosts[hostResult.host] = {
-        host: hostResult.host,
-        configPath: hostResult.configPath,
+    for (const prepared of preparedHosts) {
+      updatedHosts[prepared.host] = {
+        host: prepared.host,
+        configPath: prepared.configPath,
         runtimeKind: runtime.kind,
         command: runtime.command,
         launcherPath,
         skillsInstalled: installSkills,
         ...(installSkills
-          ? { skillsDir: getHostSkillsDir(hostResult.host, homeDir, env) }
+          ? { skillsDir: getHostSkillsDir(prepared.host, homeDir, env) }
           : {}),
         updatedAt: now,
       };
@@ -1263,6 +1398,14 @@ export async function setupMcpHost(
     };
     writeFileAtomic(installStatePath, `${JSON.stringify(nextState, null, 2)}\n`);
   }
+
+  const hostResults: SetupMcpHostResult[] = preparedHosts.map((prepared) => ({
+    host: prepared.host,
+    label: prepared.label,
+    configPath: prepared.configPath,
+    action: prepared.action,
+    entry: prepared.entry,
+  }));
 
   return {
     dryRun,

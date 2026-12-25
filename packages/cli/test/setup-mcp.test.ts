@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../src/commands/run.js';
 import {
+  buildMcpLauncherScript,
   detectInstalledMcpHosts,
   getHostConfigPath,
   resolveExternalNodeRuntime,
@@ -547,6 +548,200 @@ describe('setup-mcp host merging & runtime resolution', () => {
       else process.env.HOME = prevHome;
       if (prevUserProfile === undefined) delete process.env.USERPROFILE;
       else process.env.USERPROFILE = prevUserProfile;
+    }
+  });
+
+  it('wraps Windows cmd.exe /d /s /c npx invocation in an extra outer pair of quotes without "" escaping', () => {
+    const launcher = buildMcpLauncherScript();
+    expect(launcher).not.toContain('replaceAll(\'"\', \'""\')');
+    expect(launcher).toContain("const cmdLine = `\"${['npx', ...npxArgs].map(quote).join(' ')}\"`;");
+    expect(launcher).toContain("spawn('cmd.exe', ['/d', '/s', '/c', cmdLine]");
+
+    // Extract and evaluate the exact quote + cmdLine logic from the generated script
+    const snippetMatch =
+      /const quote = \(value\) => \{[\s\S]*?\};\s*const cmdLine = `[^`]+`;/.exec(
+        launcher,
+      );
+    expect(snippetMatch).not.toBeNull();
+    const buildCmdLine = new Function(
+      'npxArgs',
+      `${snippetMatch![0]}\nreturn cmdLine;`,
+    ) as (args: string[]) => string;
+
+    const cmdLine = buildCmdLine([
+      '-y',
+      '--package=agentcv',
+      'agentcv-mcp',
+      'C:\\Users\\张 三\\resume.md',
+    ]);
+    // Per cmd /? /S rules, cmd.exe strips the single leading and trailing double quote.
+    expect(cmdLine.startsWith('"')).toBe(true);
+    expect(cmdLine.endsWith('"')).toBe(true);
+    const afterCmdSStrip = cmdLine.slice(1, -1);
+    expect(afterCmdSStrip).toBe(
+      '"npx" "-y" "--package=agentcv" "agentcv-mcp" "C:\\Users\\张 三\\resume.md"',
+    );
+    expect(() =>
+      buildCmdLine(['-y', 'bad"arg']),
+    ).toThrow(/double quotes/i);
+  });
+
+  it('preflights all host configs and skills source before writing any file', async () => {
+    const homeDir = createTempDir('agentcv-tx-home-');
+    const claudePath = join(homeDir, '.claude.json');
+    const cursorDir = join(homeDir, '.cursor');
+    const cursorPath = join(cursorDir, 'mcp.json');
+    const originalClaude = JSON.stringify(
+      { mcpServers: { keep: { command: 'node', args: ['keep.js'] } } },
+      null,
+      2,
+    );
+    const brokenCursor = '{ "mcpServers": { ';
+    mkdirSync(cursorDir, { recursive: true });
+    writeFileSync(claudePath, originalClaude, 'utf8');
+    writeFileSync(cursorPath, brokenCursor, 'utf8');
+
+    await expect(
+      setupMcpHost({
+        hosts: ['claude', 'cursor'],
+        homeDir,
+        env: {},
+        installSkills: false,
+        nodeCandidates: ['/usr/local/bin/node'],
+        pathExists: (candidate) => candidate === '/usr/local/bin/node',
+      }),
+    ).rejects.toThrow(/\.cursor[/\\]mcp\.json/);
+
+    expect(readFileSync(claudePath, 'utf8')).toBe(originalClaude);
+    expect(readFileSync(cursorPath, 'utf8')).toBe(brokenCursor);
+    expect(existsSync(join(homeDir, '.agentcv', 'run-mcp.mjs'))).toBe(false);
+    expect(existsSync(join(homeDir, '.agentcv', 'install-state.json'))).toBe(false);
+
+    // Also fail cleanly without mutating hosts when skillsSourceDir is missing/incomplete
+    const validCursor = '{}';
+    writeFileSync(cursorPath, validCursor, 'utf8');
+    await expect(
+      setupMcpHost({
+        hosts: ['claude', 'cursor'],
+        homeDir,
+        env: {},
+        installSkills: true,
+        skillsSourceDir: join(homeDir, 'missing-skills'),
+        nodeCandidates: ['/usr/local/bin/node'],
+        pathExists: (candidate) => candidate === '/usr/local/bin/node',
+      }),
+    ).rejects.toThrow(/skills/i);
+
+    expect(readFileSync(claudePath, 'utf8')).toBe(originalClaude);
+    expect(readFileSync(cursorPath, 'utf8')).toBe(validCursor);
+    expect(existsSync(join(homeDir, '.agentcv', 'run-mcp.mjs'))).toBe(false);
+  });
+
+  it('handles Codex TOML edge cases: trailing comments, unclosed strings, dotted/array conflicts, and single-quoted AGENTCV_FILE sync', async () => {
+    const homeDir = createTempDir('agentcv-toml-edge-');
+    const codexDir = join(homeDir, '.codex');
+    mkdirSync(codexDir, { recursive: true });
+    const codexPath = join(codexDir, 'config.toml');
+
+    // 1. Preserve comment directly before the next header after [mcp_servers.agentcv]
+    writeFileSync(
+      codexPath,
+      [
+        '[mcp_servers.agentcv]',
+        'command = "/old/node"',
+        'args = ["/old/run-mcp.mjs"]',
+        '',
+        '[mcp_servers.agentcv.env]',
+        "AGENTCV_FILE = 'C:\\Users\\demo\\resume.md'",
+        '',
+        '# Comment about other',
+        '[mcp_servers.other]',
+        'command = "uvx"',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    // Record managed codex host in install-state.json so syncInstalledMcpHosts picks it up
+    const launcherPath = join(homeDir, '.agentcv', 'run-mcp.mjs');
+    mkdirSync(join(homeDir, '.agentcv'), { recursive: true });
+    writeFileSync(
+      join(homeDir, '.agentcv', 'install-state.json'),
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          launcherPath,
+          npxFallback: false,
+          hosts: {
+            codex: {
+              host: 'codex',
+              configPath: codexPath,
+              runtimeKind: 'electron',
+              command: '/old/AgentCV',
+              launcherPath,
+              skillsInstalled: false,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+          updatedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+
+    // 4. Single-quoted AGENTCV_FILE must be preserved during syncInstalledMcpHosts
+    await syncInstalledMcpHosts({
+      homeDir,
+      env: {},
+      nodeCandidates: ['/usr/local/bin/node'],
+      pathExists: (candidate) => candidate === '/usr/local/bin/node',
+    });
+
+    const afterSync = readFileSync(codexPath, 'utf8');
+    expect(afterSync).toContain('# Comment about other\n[mcp_servers.other]\ncommand = "uvx"');
+    expect(afterSync).toContain('[mcp_servers.agentcv.env]');
+    expect(afterSync).toContain('AGENTCV_FILE = "C:\\\\Users\\\\demo\\\\resume.md"');
+
+    // 2. Reject unclosed single-line basic and literal strings without touching bytes
+    for (const broken of [
+      '[mcp_servers.other]\ncommand = "unclosed\n',
+      "[mcp_servers.other]\ncommand = 'unclosed\n",
+    ]) {
+      writeFileSync(codexPath, broken, 'utf8');
+      await expect(
+        setupMcpHost({
+          hosts: ['codex'],
+          homeDir,
+          env: {},
+          installSkills: false,
+          nodeCandidates: ['/usr/local/bin/node'],
+          pathExists: (candidate) => candidate === '/usr/local/bin/node',
+        }),
+      ).rejects.toThrow(/unclosed string/i);
+      expect(readFileSync(codexPath, 'utf8')).toBe(broken);
+    }
+
+    // 3. Reject dotted subkeys, quoted dotted segments, and [[mcp_servers.agentcv]] array tables
+    for (const conflicting of [
+      'mcp_servers.agentcv.command = "old"\n',
+      '[mcp_servers]\nagentcv.command = "old"\n',
+      'mcp_servers."agentcv" = { command = "old" }\n',
+      '[[mcp_servers.agentcv]]\ncommand = "old"\n',
+    ]) {
+      writeFileSync(codexPath, conflicting, 'utf8');
+      await expect(
+        setupMcpHost({
+          hosts: ['codex'],
+          homeDir,
+          env: {},
+          installSkills: false,
+          nodeCandidates: ['/usr/local/bin/node'],
+          pathExists: (candidate) => candidate === '/usr/local/bin/node',
+        }),
+      ).rejects.toThrow(/conflicting/i);
+      expect(readFileSync(codexPath, 'utf8')).toBe(conflicting);
     }
   });
 });
